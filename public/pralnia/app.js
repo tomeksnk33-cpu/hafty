@@ -244,6 +244,7 @@ async function handle(alts) {
   const text = alts[0]; const t = norm(text);
   if (!t) return;
   $("#heard").textContent = "„" + text + "”";
+  if (/drukuj|wydrukuj|raport/.test(t) && !/\d/.test(t)) { log("Drukuj raport", "ok"); await printReport(true); return; }
   if (/koniec trasy|koniec tras|zakoncz trase|^zapisz|zapisz na magazyn|koniec wpisu/.test(t)) { log("Zapis na magazyn", "ok"); await finishRoute(true); return; }
   if (/^(cofnij|usun ostatni)/.test(t)) {
     const last = local.route.pop(); save(); ui();
@@ -1289,6 +1290,58 @@ async function fixStock(s) {
   loadStock();
 }
 $("#stRefresh").onclick = loadStock;
+
+// ---------- raport do druku: osobna strona dla każdej trasy ----------
+// Stan magazynu (pranie do wydania) pogrupowany po trasach kierowców + zgłoszenia „do odebrania”.
+// Komenda głosowa „drukuj raport” albo przycisk 🖨 przy stanie magazynu.
+async function printReport(spoken) {
+  if (local.route.length) {
+    const msg = "Najpierw zapisz wyprane pranie na magazyn, potem drukuj raport.";
+    if (spoken) await say("Najpierw powiedz zapisz"); else bigAlert(msg);
+    log(msg, "warn"); return;
+  }
+  await Promise.all([loadStock(), loadPickups()]);
+  const now = new Date();
+  const when = now.toLocaleDateString("pl-PL", { weekday: "long", day: "numeric", month: "long", year: "numeric" }) + ", " + now.toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" });
+  const clientByName = new Map(cat().clients.map(c => [c.name, c]));
+  const lineIdOf = name => { const c = clientByName.get(name); return c && c.lineId && (cat().lines || []).some(l => l.id === c.lineId) ? c.lineId : NONE; };
+  const groups = new Map(); // lineId -> { stock: Map(client -> rows), pickups: [] }
+  const g = id => { if (!groups.has(id)) groups.set(id, { stock: new Map(), pickups: [] }); return groups.get(id); };
+  for (const x of st.stock) { if (x.qty <= 0 && x.kg <= 0) continue; const m = g(lineIdOf(x.client)).stock; if (!m.has(x.client)) m.set(x.client, []); m.get(x.client).push(x); }
+  for (const p of pick.list) if (!p.doneAt) g(p.client ? lineIdOf(p.client) : NONE).pickups.push(p);
+  const order = [...(cat().lines || []).map(l => l.id), NONE].filter(id => groups.has(id));
+  if (!order.length) { const m = "Magazyn jest pusty i nie ma zgłoszeń do odebrania. Nie ma czego drukować."; if (spoken) await say("Magazyn jest pusty"); else bigAlert(m); return; }
+  let h = "";
+  for (const id of order) {
+    const { stock, pickups } = groups.get(id);
+    let pcs = 0, kg = 0;
+    h += `<div class="rpPage"><div class="rpHead"><h1>Trasa: ${esc(lineName(id))}</h1><div>${esc(when)}</div></div>`;
+    h += `<p class="rpMeta">Klientów z praniem: <b>${stock.size}</b>${pickups.length ? ` · do odebrania: <b>${pickups.length}</b>` : ""} · wydrukował(a): ${esc(local.worker || "")}</p>`;
+    if (stock.size) {
+      h += "<table class='rpT'><thead><tr><th>Klient</th><th>Asortyment</th><th class='n'>Sztuki</th><th class='n'>Kg</th><th class='chk'>✓</th></tr></thead><tbody>";
+      for (const [client, rows] of [...stock].sort((a, b) => a[0].localeCompare(b[0], "pl"))) {
+        rows.forEach((r, i) => {
+          const q = r.unit === "kg" ? null : r.qty, k = r.unit === "kg" ? r.qty : r.unit === "szt_kg" ? r.kg : null;
+          if (q) pcs += q; if (k) kg += k;
+          h += `<tr${i === 0 ? " class='rpFirst'" : ""}><td>${i === 0 ? `<b>${esc(client)}</b>` : ""}</td><td>${esc(r.item)}</td><td class='n'>${q != null ? fmtNum(q) : ""}</td><td class='n'>${k != null ? fmtNum(k) : ""}</td><td class='chk'>☐</td></tr>`;
+        });
+      }
+      h += `</tbody><tfoot><tr><td colspan="2">Razem</td><td class='n'>${fmtNum(pcs)}</td><td class='n'>${fmtNum(r2(kg))}</td><td></td></tr></tfoot></table>`;
+    } else h += "<p>Brak prania w magazynie dla tej trasy.</p>";
+    if (pickups.length) {
+      h += "<h2>Do odebrania</h2><table class='rpT'><tbody>";
+      for (const p of pickups) h += `<tr><td><b>${esc(p.client || ("Nieznany numer " + fmtPhone(p.phone || "")))}</b></td><td>${esc(p.message || "")}</td><td class='n'>${esc(whenText(p.createdAt))}</td><td class='chk'>☐</td></tr>`;
+      h += "</tbody></table>";
+    }
+    h += `<div class="rpSign"><span>Wydał(a): ……………………</span><span>Kierowca: ……………………</span></div></div>`;
+  }
+  $("#printArea").innerHTML = h;
+  log("Raport: " + order.length + (order.length === 1 ? " trasa" : " tras"), "ok");
+  if (spoken) await say("Drukuję raport", { thenListen: false });
+  document.body.classList.add("printing");
+  setTimeout(() => { window.print(); document.body.classList.remove("printing"); }, 50);
+}
+$("#stPrint").onclick = () => printReport(false);
 
 // ---------- trasa kierowcy ----------
 // 1. trasa (np. „Sanok”) -> 2. klienci tej trasy: pranie w magazynie i zgłoszenia „do odebrania”
