@@ -57,6 +57,27 @@ td.n{text-align:right;width:70px}
 .list{list-style:none;margin:0;padding:0}
 .small{font-size:13px;color:var(--muted)}
 .pulse{animation:p 1.2s infinite}
+#printArea{display:none}
+@media print{
+  @page{size:A4;margin:14mm}
+  body.printing > *:not(#printArea){display:none!important}
+  body.printing{background:#fff!important;color:#000!important}
+  body.printing #printArea{display:block;font-size:12pt;color:#000}
+  .rpPage{page-break-after:always;break-after:page}
+  .rpPage:last-child{page-break-after:auto;break-after:auto}
+  .rpHead{display:flex;justify-content:space-between;align-items:baseline;border-bottom:2px solid #000;padding-bottom:4px}
+  .rpHead h1{font-size:20pt;margin:0}
+  .rpMeta{margin:6px 0 10px}
+  #printArea h2{font-size:14pt;margin:14px 0 4px}
+  .rpT{width:100%;border-collapse:collapse}
+  .rpT th,.rpT td{border-bottom:1px solid #999;padding:5px 6px;text-align:left;vertical-align:top}
+  .rpT th{border-bottom:2px solid #000}
+  .rpT tr.rpFirst td{border-top:1.5px solid #000}
+  .rpT .n{text-align:right;white-space:nowrap}
+  .rpT .chk{width:24px;text-align:center}
+  .rpT tfoot td{font-weight:700;border-top:2px solid #000;border-bottom:0}
+  .rpSign{display:flex;justify-content:space-between;margin-top:28px}
+}
 #pttBadge{position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:50;padding:12px 28px;border-radius:999px;background:#666;color:#fff;font-size:clamp(20px,2vw,30px);font-weight:700;box-shadow:0 6px 24px rgba(0,0,0,.3);pointer-events:none}
 #pttBadge.live{background:var(--ok);animation:p 1.2s infinite}
 .big.live{background:var(--ok);color:#fff}
@@ -236,7 +257,7 @@ dialog#askDlg::backdrop{background:rgba(0,0,0,.5)}
       <input id="typed" placeholder="Albo wpisz to, co byś powiedział…" style="flex:1">
       <button class="btn" id="typedGo">Wyślij</button>
     </div>
-    <p class="small" style="margin:8px 0 0">Komendy: <b>„następny klient”</b>, <b>„cofnij”</b>, <b>„zapisz”</b> (zapisuje na magazyn). Wszystko naraz: <b>„Hotel Pod Lipami, 8 kilo, 20 sztuk”</b> albo „Hotel Pod Lipami, ręczniki 20 sztuk 8 kilo” (nazwę asortymentu można pominąć, gdy klient ma tylko jedną pozycję). Przykład: „prześcieradła 20”, „ręczniki 15, poszewki 30”, „pościel 12,5 kilo”, „ręczniki 20 sztuk 8 kilo”.</p>
+    <p class="small" style="margin:8px 0 0">Komendy: <b>„następny klient”</b>, <b>„cofnij”</b>, <b>„zapisz”</b> (zapisuje na magazyn), <b>„drukuj raport”</b> (strona dla każdej trasy). Wszystko naraz: <b>„Hotel Pod Lipami, 8 kilo, 20 sztuk”</b> albo „Hotel Pod Lipami, ręczniki 20 sztuk 8 kilo” (nazwę asortymentu można pominąć, gdy klient ma tylko jedną pozycję). Przykład: „prześcieradła 20”, „ręczniki 15, poszewki 30”, „pościel 12,5 kilo”, „ręczniki 20 sztuk 8 kilo”.</p>
     </div>
     <div class="log" id="log"></div>
   </div>
@@ -262,7 +283,7 @@ dialog#askDlg::backdrop{background:rgba(0,0,0,.5)}
     </div>
   </div>
   <div class="card" id="stockCard">
-    <div class="row" style="justify-content:space-between"><h2 style="margin:0">📦 Stan magazynu <span id="stCount"></span></h2><button class="btn" id="stRefresh">Odśwież</button></div>
+    <div class="row" style="justify-content:space-between"><h2 style="margin:0">📦 Stan magazynu <span id="stCount"></span></h2><span class="row" style="gap:6px"><button class="btn" id="stPrint">🖨 Drukuj raport</button><button class="btn" id="stRefresh">Odśwież</button></span></div>
     <div id="stList" class="scroll" style="margin-top:8px"></div>
     <details id="stRecentBox"><summary class="small">Ostatnio przyjęte na magazyn</summary><div id="stRecent" class="scroll"></div></details>
   </div>
@@ -455,6 +476,7 @@ dialog#askDlg::backdrop{background:rgba(0,0,0,.5)}
   </div>
 </section>
 </main>
+<div id="printArea"></div>
 <script src="/pralnia/app.js"></script>
 <script src="/pralnia/osk.js"></script>
 <script src="/kiosk/wylacz.js" defer></script>
