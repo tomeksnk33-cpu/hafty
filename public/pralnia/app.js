@@ -69,16 +69,36 @@ const sim = (a, b) => 1 - lev(a, b) / Math.max(a.length, b.length, 1);
 const namesOf = x => [x.name, ...(x.aliases || [])].map(norm).filter(Boolean);
 
 // best client for a whole phrase
-function findClient(text) {
-  const t = norm(text); if (!t) return null;
+function findClient(text) { const r = clientScore(text); return r.score >= 0.72 ? r.c : null; }
+function clientScore(text) {
+  const t = norm(text); if (!t) return { c: null, score: 0 };
   let best = null, score = 0;
   for (const c of cat().clients) for (const n of namesOf(c)) {
     let s = sim(t, n);
     if (t.includes(n) || n.includes(t)) s = Math.max(s, 0.9 * Math.min(t.length, n.length) / Math.max(t.length, n.length) + 0.1);
     if (s > score) { score = s; best = c; }
   }
-  return score >= 0.72 ? best : null;
+  return { c: best, score };
 }
+// "Hotel Pod Lipami 8 kilo 20 sztuk" / "Hotel Pod Lipami ręczniki 20 sztuk 8 kilo":
+// klient na początku zdania, a po nim asortyment i ilości. Zwraca { c, rest } albo null.
+function splitClient(text) {
+  const marked = String(text).replace(/(\d)\s*[,.]\s*(\d)/g, "$1 przecinek $2");
+  const toks = wordsToDigits(norm(marked)).split(" ").filter(Boolean);
+  const firstNum = toks.findIndex(w => /^\d/.test(w));
+  const maxLen = firstNum === -1 ? toks.length : firstNum;
+  let best = null;
+  for (let i = maxLen; i >= 1; i--) {
+    const prefix = toks.slice(0, i).join(" ");
+    const { c, score } = clientScore(prefix);
+    if (score < 0.72) continue;
+    if (i < toks.length && findItem(prefix) && score < 0.95) continue; // to raczej asortyment niż klient
+    if (!best || score > best.score + 0.02) best = { c, score, rest: toks.slice(i).join(" ") };
+  }
+  return best;
+}
+// asortyment klienta (już u niego wpisywany albo z cennika)
+const clientOwnItems = c => (c && c.items || []).map(id => cat().items.find(i => i.id === id)).filter(Boolean);
 // match one word/phrase to an assortment item (handles Polish endings via shared stem)
 function findItem(words) {
   const t = norm(words); if (!t) return null;
@@ -233,6 +253,21 @@ async function handle(alts) {
   if (/nastepny klient|kolejny klient|zmiana klienta|koniec klienta|inny klient/.test(t)) {
     mode = "client"; currentClient = null; ui(); log("Następny klient"); await say("Podaj klienta"); return;
   }
+  // klient i ilości w jednym zdaniu: „Hotel Pod Lipami 8 kilo 20 sztuk”
+  for (const a of alts) {
+    const sp = splitClient(a);
+    if (!sp || !sp.rest || !/\d/.test(sp.rest)) continue;
+    currentClient = sp.c; mode = "items"; ui(); log("Klient: " + sp.c.name, "ok");
+    let parsed = parseItems(sp.rest);
+    if (!parsed.res.length) {
+      // nie padła nazwa asortymentu: jeśli klient (albo cała pralnia) ma tylko jedną pozycję, to ona
+      const own = clientOwnItems(sp.c), only = own.length === 1 ? own[0] : cat().items.length === 1 ? cat().items[0] : null;
+      if (only) parsed = parseItems(only.name + " " + sp.rest);
+      else { log(sp.c.name + ": nie podano asortymentu („" + sp.rest + "”)", "warn"); await say(sp.c.name + ". Podaj asortyment i ilość"); return; }
+    }
+    await addParsed(parsed, sp.c.name);
+    return;
+  }
   if (mode === "client") {
     let c = null; for (const a of alts) { c = findClient(a); if (c) break; }
     if (c) { currentClient = c; mode = "items"; ui(); log("Klient: " + c.name, "ok"); await say("OK"); }
@@ -243,12 +278,20 @@ async function handle(alts) {
   let parsed = null;
   for (const a of alts) { const p = parseItems(a); if (p.res.length && (!parsed || p.res.length > parsed.res.length)) parsed = p; }
   if (!parsed) parsed = parseItems(text);
+  if (!parsed.res.length && /\d/.test(wordsToDigits(t))) {
+    // same ilości bez nazwy asortymentu: jeśli klient ma tylko jedną pozycję, to ona
+    const own = clientOwnItems(currentClient), only = own.length === 1 ? own[0] : cat().items.length === 1 ? cat().items[0] : null;
+    if (only) parsed = parseItems(only.name + " " + text);
+  }
   if (!parsed.res.length) {
     // maybe the worker just said another client's name
     const c = findClient(text);
     if (c && !findItem(text)) { currentClient = c; ui(); log("Klient: " + c.name, "ok"); await say("OK"); return; }
     log("Nie rozpoznano asortymentu: „" + text + "”", "bad"); await say("Brak asortymentu"); return;
   }
+  await addParsed(parsed);
+}
+async function addParsed(parsed, prefix) {
   const said = [];
   if (!local.routeId) local.routeId = newId();
   for (const { item, qtys } of parsed.res) {
@@ -261,6 +304,7 @@ async function handle(alts) {
   for (const u of parsed.unknown) log("Nieznany asortyment: „" + u + "”", "bad");
   save(); ui();
   let speech = local.repeat ? said.join(", ") : "OK";
+  if (prefix && local.repeat) speech = prefix + ", " + speech;
   if (parsed.unknown.length) speech += ". Brak asortymentu: " + parsed.unknown.join(", ");
   await say(speech);
 }
@@ -530,7 +574,8 @@ async function pttProcess() {
   const parts = pttParts.length ? pttParts : (pttInterim ? [pttInterim] : []);
   pttParts = []; pttInterim = null;
   if (!parts.length) { log("Nic nie usłyszałem – trzymaj przycisk, mów, a puść dopiero po ostatnim słowie.", "warn"); return; }
-  for (const alts of parts) { if (pttHeld) break; await handle(alts); }
+  // wszystko powiedziane przy jednym wciśnięciu pedału to jedno zdanie (np. „Hotel Pod Lipami, 8 kilo, 20 sztuk”)
+  if (!pttHeld) await handle([parts.map(p => p[0]).join(" ")]);
 }
 const isPttKey = e => local.ptt && local.pttKey && (e.code ? e.code === local.pttKey.code : e.key === local.pttKey.key);
 const voiceVisible = () => $("#magazyn").classList.contains("on") && !$("#voiceBox").hidden && local.canStock !== false;
@@ -1098,7 +1143,7 @@ function renderTouchClients() {
 function renderTouchItems(c) {
   $("#tClientName").textContent = c.name;
   const all = [...cat().items].sort((a, b) => byUse(a, b, "uses"));
-  const own = (c.items || []).map(id => cat().items.find(i => i.id === id)).filter(Boolean);
+  const own = clientOwnItems(c);
   const showAll = touch.allItems || !own.length;
   const list = showAll ? [...own, ...all.filter(i => !own.includes(i))] : own;
   const more = all.length - own.length;

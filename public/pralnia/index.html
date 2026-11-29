@@ -236,7 +236,7 @@ dialog#askDlg::backdrop{background:rgba(0,0,0,.5)}
       <input id="typed" placeholder="Albo wpisz to, co byś powiedział…" style="flex:1">
       <button class="btn" id="typedGo">Wyślij</button>
     </div>
-    <p class="small" style="margin:8px 0 0">Komendy: <b>„następny klient”</b>, <b>„cofnij”</b>, <b>„zapisz”</b> (zapisuje na magazyn). Przykład: „prześcieradła 20”, „ręczniki 15, poszewki 30”, „pościel 12,5 kilo”, „ręczniki 20 sztuk 8 kilo”.</p>
+    <p class="small" style="margin:8px 0 0">Komendy: <b>„następny klient”</b>, <b>„cofnij”</b>, <b>„zapisz”</b> (zapisuje na magazyn). Wszystko naraz: <b>„Hotel Pod Lipami, 8 kilo, 20 sztuk”</b> albo „Hotel Pod Lipami, ręczniki 20 sztuk 8 kilo” (nazwę asortymentu można pominąć, gdy klient ma tylko jedną pozycję). Przykład: „prześcieradła 20”, „ręczniki 15, poszewki 30”, „pościel 12,5 kilo”, „ręczniki 20 sztuk 8 kilo”.</p>
     </div>
     <div class="log" id="log"></div>
   </div>
@@ -450,7 +450,7 @@ dialog#askDlg::backdrop{background:rgba(0,0,0,.5)}
       <div class="row"><button class="btn" id="pttAssign">Przypisz przycisk</button> <button class="btn" id="pttClear" hidden>Usuń przycisk</button></div>
       <p class="small" id="pttKeyName" style="margin:6px 0 0"></p>
       <p class="small" id="pttWarn" hidden style="margin:6px 0 0;color:var(--bad)">Pedał wysyła literę – w tej aplikacji nie da się wtedy wpisać jej z klawiatury. Lepiej ustawić w pedale klawisz F9 albo inny klawisz F.</p>
-      <p class="small" style="margin:6px 0 0">Działa w zakładce Magazyn. Trzymaj pedał, powiedz np. „Hotel Pod Lipami”, puść; potem trzymaj i powiedz „ręczniki 20”. Ustawienie zapamiętuje ten komputer.</p>
+      <p class="small" style="margin:6px 0 0">Działa w zakładce Magazyn. Trzymaj pedał, powiedz np. „Hotel Pod Lipami, ręczniki, 8 kilo, 20 sztuk” i puść. Wszystko powiedziane przy jednym wciśnięciu to jeden wpis. Ustawienie zapamiętuje ten komputer.</p>
     </div>
   </div>
 </section>
