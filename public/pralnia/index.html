@@ -58,7 +58,10 @@ td.n{text-align:right;width:70px}
 .small{font-size:13px;color:var(--muted)}
 .pulse{animation:p 1.2s infinite}
 #pttBadge{position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:50;padding:12px 28px;border-radius:999px;background:#666;color:#fff;font-size:clamp(20px,2vw,30px);font-weight:700;box-shadow:0 6px 24px rgba(0,0,0,.3);pointer-events:none}
-#pttBadge.live{background:var(--bad);animation:p 1.2s infinite}
+#pttBadge.live{background:var(--ok);animation:p 1.2s infinite}
+.big.live{background:var(--ok);color:#fff}
+.big.wait{background:var(--warn);color:#fff}
+.magSide .voiceCard .log{max-height:30vh}
 #mic{touch-action:none;user-select:none;-webkit-user-select:none}
 @keyframes p{50%{opacity:.55}}
 h2{font-size:17px;margin:0 0 8px}
@@ -220,7 +223,10 @@ dialog#askDlg::backdrop{background:rgba(0,0,0,.5)}
       <button class="btn tMore" id="tAllItems" hidden></button>
     </div>
   </div>
-  <div class="card">
+  </div>
+  <aside class="trasaSide magSide">
+  <!-- wpisywanie głosem: nad zgłoszeniami odbioru -->
+  <div class="card voiceCard">
     <div id="voiceBox">
     <button id="mic" class="big">🎤 Wpisuj głosem</button>
     <div class="state" id="state">Naciśnij przycisk i podaj nazwę klienta.</div>
@@ -234,8 +240,6 @@ dialog#askDlg::backdrop{background:rgba(0,0,0,.5)}
     </div>
     <div class="log" id="log"></div>
   </div>
-  </div>
-  <aside class="trasaSide magSide">
   <!-- zgłoszenia odbioru prania: SMS od klienta albo dodane ręcznie -->
   <div class="card pickups" id="pickups">
     <div class="row" style="justify-content:space-between">
