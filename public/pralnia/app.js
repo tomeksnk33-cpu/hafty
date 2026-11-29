@@ -198,13 +198,15 @@ function setupRec() {
 function log(msg, cls = "") { const d = document.createElement("div"); d.className = cls; d.textContent = new Date().toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" }) + "  " + msg; $("#log").prepend(d); }
 function ui() {
   if (local.ptt) {
-    $("#mic").textContent = pttHeld ? (pttLive ? "🔴 Słucham… puść, gdy skończysz" : "⏳ Włączam mikrofon…") : "🎤 Trzymaj i mów" + (local.pttKey ? " (albo pedał)" : "");
-    $("#mic").classList.toggle("stop", pttHeld);
+    $("#mic").textContent = pttHeld ? (pttLive ? "🟢 Słucham… mów, puść, gdy skończysz" : "⏳ Włączam mikrofon…") : "🎤 Trzymaj i mów" + (local.pttKey ? " (albo pedał)" : "");
+    $("#mic").classList.toggle("wait", pttHeld && !pttLive);
+    $("#mic").classList.toggle("live", pttHeld && pttLive); // zielony: mikrofon słucha, można mówić
     $("#mic").classList.toggle("pulse", pttHeld && pttLive);
     $("#pttBadge").hidden = !pttHeld;
-    $("#pttBadge").textContent = pttLive ? "🔴 Słucham…" : "⏳ Włączam mikrofon…";
+    $("#pttBadge").textContent = pttLive ? "🟢 Mikrofon słucha – mów" : "⏳ Włączam mikrofon…";
     $("#pttBadge").classList.toggle("live", pttLive);
   } else {
+  $("#mic").classList.remove("live", "wait");
   $("#mic").textContent = running ? "⏹ Zatrzymaj słuchanie" : "🎤 Wpisuj głosem";
   $("#mic").classList.toggle("stop", running);
   $("#mic").classList.toggle("pulse", running);
