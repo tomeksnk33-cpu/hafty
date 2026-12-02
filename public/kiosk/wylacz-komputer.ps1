@@ -14,7 +14,7 @@ param(
   [string[]]$Origins = @("https://gtm-bukowski.vercel.app")
 )
 
-$Version = "2"
+$Version = "3"
 Add-Type -AssemblyName System.Drawing
 
 function Print-Labels($req) {
@@ -38,39 +38,44 @@ function Print-Labels($req) {
     $g = $e.Graphics
     $g.PageUnit = [System.Drawing.GraphicsUnit]::Millimeter
     $g.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::SingleBitPerPixelGridFit
+    # punkt (0,0) = lewy gorny rog etykiety, nie obszaru druku drukarki
+    $g.TranslateTransform(-[float]($e.PageSettings.HardMarginX * 0.254), -[float]($e.PageSettings.HardMarginY * 0.254))
     $L = $script:lbl[$script:idx]
-    $x = 2.0; $y = 1.5; $cw = $script:lw - 4.0
+    $x = 3.0; $cw = $script:lw - 6.0
     $black = [System.Drawing.Brushes]::Black
-    $fTop = New-Object System.Drawing.Font("Arial", 7.5, [System.Drawing.FontStyle]::Bold)
-    $g.DrawString(([string]$L.line).ToUpper(), $fTop, $black, $x, $y)
-    $ds = [string]$L.date
-    $dw = $g.MeasureString($ds, $fTop).Width
-    $g.DrawString($ds, $fTop, $black, ($x + $cw - $dw), $y)
-    $y += 3.6
-    $pen = New-Object System.Drawing.Pen([System.Drawing.Color]::Black, 0.4)
-    $g.DrawLine($pen, $x, $y, ($x + $cw), $y)
-    $y += 0.8
-    # klient: najwiekszy rozmiar, ktory miesci sie w 2 wierszach (max 13 mm)
+    $fTop = New-Object System.Drawing.Font("Arial", 7.0, [System.Drawing.FontStyle]::Bold)
+    $topH = $g.MeasureString("Ag", $fTop).Height
+    # klient: najwiekszy rozmiar, ktory miesci sie w 2 wierszach (max 11 mm)
     $client = [string]$L.client
-    $size = 17.0
+    $size = 15.0
     while ($size -gt 7) {
       $f = New-Object System.Drawing.Font("Arial", $size, [System.Drawing.FontStyle]::Bold)
       $m = $g.MeasureString($client, $f, [int][Math]::Floor($cw))
       $one = $g.MeasureString($client, $f)
       $f.Dispose()
-      if ($m.Height -le 13.0 -and ($one.Width -le $cw -or $size -le 11)) { break }
+      if ($m.Height -le 11.0 -and ($one.Width -le $cw -or $size -le 10)) { break }
       $size -= 1
     }
     $fC = New-Object System.Drawing.Font("Arial", $size, [System.Drawing.FontStyle]::Bold)
-    $rc = New-Object System.Drawing.RectangleF($x, $y, $cw, 13.0)
-    $g.DrawString($client, $fC, $black, $rc)
-    $ch = [Math]::Min(13.0, $g.MeasureString($client, $fC, [int][Math]::Floor($cw)).Height)
-    $y += $ch + 0.5
+    $ch = [Math]::Min(11.0, $g.MeasureString($client, $fC, [int][Math]::Floor($cw)).Height)
     $items = [string]$L.items
-    $itemPt = if ($items.Length -gt 60) { 6.5 } else { 8.0 }
+    $itemPt = if ($items.Length -gt 60) { 6.5 } else { 7.5 }
     $fItems = New-Object System.Drawing.Font("Arial", $itemPt)
-    $ri = New-Object System.Drawing.RectangleF($x, $y, $cw, ($script:lh - $y - 1.0))
-    $g.DrawString($items, $fItems, $black, $ri)
+    $ih = [Math]::Min(8.0, $g.MeasureString($items, $fItems, [int][Math]::Floor($cw)).Height)
+    # cala tresc na srodku etykiety w pionie, co najmniej 3 mm od gory i dolu
+    $total = $topH + 1.2 + $ch + 0.5 + $ih
+    $y = [Math]::Max(3.0, ($script:lh - $total) / 2.0)
+    $g.DrawString(([string]$L.line).ToUpper(), $fTop, $black, $x, $y)
+    $ds = [string]$L.date
+    $dw = $g.MeasureString($ds, $fTop).Width
+    $g.DrawString($ds, $fTop, $black, ($x + $cw - $dw), $y)
+    $y += $topH + 0.2
+    $pen = New-Object System.Drawing.Pen([System.Drawing.Color]::Black, 0.4)
+    $g.DrawLine($pen, $x, $y, ($x + $cw), $y)
+    $y += 1.0
+    $g.DrawString($client, $fC, $black, (New-Object System.Drawing.RectangleF($x, $y, $cw, $ch)))
+    $y += $ch + 0.5
+    $g.DrawString($items, $fItems, $black, (New-Object System.Drawing.RectangleF($x, $y, $cw, $ih)))
     $script:idx++
     $e.HasMorePages = $script:idx -lt $script:lbl.Count
   })

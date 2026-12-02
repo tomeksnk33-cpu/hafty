@@ -31,7 +31,7 @@ code{background:#f5f5f4;border-radius:6px;padding:1px 6px}
     <ol>
       <li>Pobierz instalator i uruchom go dwuklikiem. Jeśli Windows ostrzeże o nieznanym pliku, wybierz „Więcej informacji” → „Uruchom mimo to”.</li>
       <li>Program będzie się sam uruchamiał po każdym włączeniu komputera.</li>
-      <li>Masz już starszą wersję? Pobierz i uruchom instalator jeszcze raz – zastąpi ją nową (wersja 2 drukuje etykiety).</li>
+      <li>Masz już starszą wersję? Pobierz i uruchom instalator jeszcze raz – zastąpi ją nową (od wersji 3 etykiety drukują się wyśrodkowane).</li>
     </ol>
     <a class="btn pri" href="/kiosk/zainstaluj-wylaczanie.cmd" download>⬇ Pobierz instalator</a>
     <p class="muted" style="margin-top:12px">Linux: uruchamiaj przy logowaniu <a href="/kiosk/wylacz-komputer.py" download>wylacz-komputer.py</a> (<code>python3 wylacz-komputer.py</code>).</p>
@@ -82,7 +82,7 @@ document.getElementById("ping").onclick = function () {
   fetch("http://127.0.0.1:47800/ping", { mode: "cors" })
     .then(function (r) { return r.text(); })
     .then(function (t) { if (t.trim() !== "ok") throw 0; return fetch("http://127.0.0.1:47800/wersja", { mode: "cors" }).then(function (r) { return r.ok ? r.text() : "1"; }, function () { return "1"; }); })
-    .then(function (v) { v = String(v).trim(); st.textContent = "program działa ✓ (wersja " + v + ")" + (v === "1" ? " – zainstaluj nową wersję, żeby drukować etykiety" : ""); st.className = "st " + (v === "1" ? "bad" : "ok"); })
+    .then(function (v) { v = String(v).trim(); st.textContent = "program działa ✓ (wersja " + v + ")" + ((v === "1" || v === "2") ? " – zainstaluj nową wersję (3)" : ""); st.className = "st " + ((v === "1" || v === "2") ? "bad" : "ok"); })
     .catch(function () { st.textContent = "program nie odpowiada – zainstaluj go (krok 1) albo uruchom ponownie komputer"; st.className = "st bad"; });
 };
 flag();
