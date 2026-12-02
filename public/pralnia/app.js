@@ -1416,21 +1416,57 @@ async function printLabels(spoken) {
   const rank = name => { const c = cl(name); return c && lineOrder.has(c.lineId) ? lineOrder.get(c.lineId) : 999; };
   const names = [...by.keys()].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b, "pl"));
   const date = shortDate(new Date());
-  const h = names.map(n => labelHtml({ line: lineOfClient(n) || "bez trasy", client: n, date,
-    items: by.get(n).map(r => r.item + " " + fmtEntry(r)).join(" · ") })).join("");
+  const list = names.map(n => ({ line: lineOfClient(n) || "bez trasy", client: n, date,
+    items: by.get(n).map(r => r.item + " " + fmtEntry(r)).join(" · ") }));
   log("Etykiety: " + names.length, "ok");
   if (spoken) await say("Drukuję etykiety", { thenListen: false });
-  doPrint(h, LABEL_SIZE, "lb");
+  printLabelData(list);
+}
+// Etykiety idą na drukarkę wybraną w Ustawieniach przez program pomocniczy na tym komputerze
+// (bez okna drukowania). Bez programu albo bez wybranej drukarki: zwykłe okno drukowania Chrome.
+const HELPER = "http://127.0.0.1:47800";
+const asciiJson = o => JSON.stringify(o).replace(/[\u007f-\uffff]/g, c => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
+async function printLabelData(list) {
+  if (local.labelPrinter) {
+    try {
+      const ctrl = new AbortController(); const tm = setTimeout(() => ctrl.abort(), 15000);
+      const r = await fetch(HELPER + "/etykiety", { method: "POST", mode: "cors", headers: { "Content-Type": "application/json" }, body: asciiJson({ printer: local.labelPrinter, w: 57, h: 32, labels: list }), signal: ctrl.signal });
+      clearTimeout(tm);
+      if (!r.ok) throw new Error(await r.text());
+      return;
+    } catch (e) { log("Drukarka etykiet bez okna nie zadziałała (" + (e.message || "brak programu") + "). Otwieram okno drukowania.", "warn"); }
+  }
+  doPrint(list.map(labelHtml).join(""), LABEL_SIZE, "lb");
 }
 function printEntryLabels(entries) {
   const date = shortDate(new Date());
-  doPrint(entries.map(e => labelHtml({ line: lineOfClient(e.client) || "bez trasy", client: e.client, date, items: e.item + " " + fmtEntry(e) })).join(""), LABEL_SIZE, "lb");
+  printLabelData(entries.map(e => ({ line: lineOfClient(e.client) || "bez trasy", client: e.client, date, items: e.item + " " + fmtEntry(e) })));
 }
 function printTestLabel() {
   const c = cat().clients[0];
-  doPrint(labelHtml({ line: c ? lineOfClient(c.name) || "Trasa" : "Trasa", client: c ? c.name : "Hotel Pod Lipami", date: shortDate(new Date()),
-    items: "pościel 20 szt. · 8 kg · ręczniki 35 szt. · 12,5 kg" }), LABEL_SIZE, "lb");
+  printLabelData([{ line: c ? lineOfClient(c.name) || "Trasa" : "Trasa", client: c ? c.name : "Hotel Pod Lipami", date: shortDate(new Date()),
+    items: "pościel 20 szt. · 8 kg · ręczniki 35 szt. · 12,5 kg" }]);
 }
+// wybór drukarki etykiet (lista z programu pomocniczego), zapamiętany na tym komputerze
+async function loadPrinters() {
+  const sel = $("#lbPrinter"), info = $("#lbInfo");
+  info.textContent = "Pobieram listę drukarek…";
+  try {
+    const r = await fetch(HELPER + "/drukarki", { mode: "cors" });
+    if (!r.ok) throw new Error();
+    const d = await r.json();
+    const names = [].concat(d.printers || []);
+    if (local.labelPrinter && !names.includes(local.labelPrinter)) names.push(local.labelPrinter);
+    sel.innerHTML = "<option value=''>— okno drukowania Chrome —</option>" + names.map(n => `<option ${n === local.labelPrinter ? "selected" : ""}>${esc(n)}</option>`).join("");
+    info.textContent = "Drukarka domyślna Windows: " + (d.default || "?") + ". Raport A4 idzie na domyślną drukarkę.";
+  } catch (e) {
+    sel.innerHTML = "<option value=''>— okno drukowania Chrome —</option>" + (local.labelPrinter ? `<option selected>${esc(local.labelPrinter)}</option>` : "");
+    info.innerHTML = "Program pomocniczy nie odpowiada. Zainstaluj nową wersję ze strony <a href='/kiosk'>/kiosk</a>.";
+  }
+}
+$("#lbPrinter").onchange = e => { local.labelPrinter = e.target.value || ""; save(); };
+$("#lbRefresh").onclick = loadPrinters;
+if (local.labelPrinter) $("#lbPrinter").innerHTML = `<option value=''>— okno drukowania Chrome —</option><option selected>${esc(local.labelPrinter)}</option>`;
 $("#stLabels").onclick = () => printLabels(false);
 $("#lbTest").onclick = printTestLabel;
 $("#commitCancel").onclick = () => { cancelCommit(); };

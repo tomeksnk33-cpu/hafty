@@ -471,8 +471,9 @@ dialog#askDlg::backdrop{background:rgba(0,0,0,.5)}
   </div>
   <div class="card">
     <h2>Drukarka etykiet</h2>
-    <p class="small" style="margin:0 0 8px">Etykiety 57×32 mm (np. AIMO 650). W oknie drukowania wybierz drukarkę etykiet; Chrome zapamięta wybór. Komenda głosowa: „drukuj etykiety”.</p>
-    <button class="btn" id="lbTest">🏷 Drukuj etykietę testową</button>
+    <p class="small" style="margin:0 0 8px">Etykiety 57×32 mm (np. AIMO 650). Komenda głosowa: „drukuj etykiety”. Wybierz drukarkę etykiet, a etykiety będą się drukować od razu, bez okna drukowania (potrzebny program pomocniczy z <a href="/kiosk">/kiosk</a>). Raport A4 drukuje się na domyślnej drukarce Windows.</p>
+    <div class="row" style="gap:8px;flex-wrap:wrap"><select id="lbPrinter"><option value="">— okno drukowania Chrome —</option></select><button class="btn" id="lbRefresh">Pokaż drukarki</button><button class="btn" id="lbTest">🏷 Drukuj etykietę testową</button></div>
+    <p class="small" id="lbInfo" style="margin:6px 0 0"></p>
   </div>
   <div class="card" id="voiceSettings">
     <h2>Głos</h2>

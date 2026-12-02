@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Stanowisko dotykowe – wyłączanie komputera</title>
+<title>Stanowisko dotykowe – wyłączanie i drukowanie</title>
 <style>
 :root{--bg:#faf8f5;--card:#fff;--ink:#1c1917;--muted:#78716c;--line:#e7e2da;--accent:#9d2f3f;--ok:#15803d;--bad:#b42318}
 *{box-sizing:border-box}
@@ -23,14 +23,15 @@ code{background:#f5f5f4;border-radius:6px;padding:1px 6px}
 <body>
 <main>
   <a href="/" class="muted">‹ Aplikacje GTM Bukowski</a>
-  <h1>Stanowisko dotykowe: przycisk ⏻ „Wyłącz komputer”</h1>
-  <p class="muted">Strona w przeglądarce nie może sama wyłączyć komputera. Robi to mały program na tym komputerze, który przyjmuje polecenie tylko od aplikacji GTM Bukowski i tylko z tego samego komputera. Zrób te kroki raz, na komputerze z monitorem dotykowym.</p>
+  <h1>Stanowisko dotykowe: przycisk ⏻ i drukowanie bez okna</h1>
+  <p class="muted">Strona w przeglądarce nie może sama wyłączyć komputera ani wybrać drukarki. Robi to mały program na tym komputerze, który przyjmuje polecenie tylko od aplikacji GTM Bukowski i tylko z tego samego komputera. Zrób te kroki raz, na komputerze z monitorem dotykowym.</p>
 
   <div class="card">
     <h2>1. Zainstaluj program (Windows)</h2>
     <ol>
       <li>Pobierz instalator i uruchom go dwuklikiem. Jeśli Windows ostrzeże o nieznanym pliku, wybierz „Więcej informacji” → „Uruchom mimo to”.</li>
       <li>Program będzie się sam uruchamiał po każdym włączeniu komputera.</li>
+      <li>Masz już starszą wersję? Pobierz i uruchom instalator jeszcze raz – zastąpi ją nową (wersja 2 drukuje etykiety).</li>
     </ol>
     <a class="btn pri" href="/kiosk/zainstaluj-wylaczanie.cmd" download>⬇ Pobierz instalator</a>
     <p class="muted" style="margin-top:12px">Linux: uruchamiaj przy logowaniu <a href="/kiosk/wylacz-komputer.py" download>wylacz-komputer.py</a> (<code>python3 wylacz-komputer.py</code>).</p>
@@ -49,6 +50,15 @@ code{background:#f5f5f4;border-radius:6px;padding:1px 6px}
     <p>Na tym komputerze: <span id="flag" class="st"></span></p>
     <button class="btn pri" id="on" type="button">Pokaż przycisk na tym komputerze</button>
     <button class="btn" id="off" type="button">Ukryj przycisk</button>
+  </div>
+  <div class="card">
+    <h2>4. Drukowanie bez okna (etykiety i raport A4)</h2>
+    <ol>
+      <li><b>Etykiety:</b> w aplikacji pralni wejdź w <b>Ustawienia → Drukarka etykiet</b>, kliknij „Pokaż drukarki” i wybierz drukarkę etykiet (np. AIMO 650). Od tej chwili etykiety drukuje ten program, od razu i bez okna.</li>
+      <li><b>Raport A4:</b> w Windows ustaw zwykłą drukarkę A4 jako <b>domyślną</b> (Ustawienia → Bluetooth i urządzenia → Drukarki i skanery; wyłącz „Zezwalaj systemowi Windows na zarządzanie drukarką domyślną”).</li>
+      <li>Kliknij prawym przyciskiem skrót Chrome → <b>Właściwości</b> → w polu „Element docelowy” dopisz na końcu, po cudzysłowie, spację i <code>--kiosk-printing</code>. Przykład: <code>"C:\Program Files\Google\Chrome\Application\chrome.exe" --kiosk-printing</code></li>
+      <li>Zamknij wszystkie okna Chrome i uruchom go z tego skrótu. Raport A4 będzie się drukował od razu na drukarce domyślnej.</li>
+    </ol>
   </div>
 </main>
 <script>
@@ -71,7 +81,8 @@ document.getElementById("ping").onclick = function () {
   var st = document.getElementById("st"); st.textContent = "sprawdzam…"; st.className = "st";
   fetch("http://127.0.0.1:47800/ping", { mode: "cors" })
     .then(function (r) { return r.text(); })
-    .then(function (t) { if (t.trim() !== "ok") throw 0; st.textContent = "program działa ✓"; st.className = "st ok"; })
+    .then(function (t) { if (t.trim() !== "ok") throw 0; return fetch("http://127.0.0.1:47800/wersja", { mode: "cors" }).then(function (r) { return r.ok ? r.text() : "1"; }, function () { return "1"; }); })
+    .then(function (v) { v = String(v).trim(); st.textContent = "program działa ✓ (wersja " + v + ")" + (v === "1" ? " – zainstaluj nową wersję, żeby drukować etykiety" : ""); st.className = "st " + (v === "1" ? "bad" : "ok"); })
     .catch(function () { st.textContent = "program nie odpowiada – zainstaluj go (krok 1) albo uruchom ponownie komputer"; st.className = "st bad"; });
 };
 flag();
