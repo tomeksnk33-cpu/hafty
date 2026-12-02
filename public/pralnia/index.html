@@ -59,7 +59,6 @@ td.n{text-align:right;width:70px}
 .pulse{animation:p 1.2s infinite}
 #printArea{display:none}
 @media print{
-  @page{size:A4;margin:14mm}
   body.printing > *:not(#printArea){display:none!important}
   body.printing{background:#fff!important;color:#000!important}
   body.printing #printArea{display:block;font-size:12pt;color:#000}
@@ -77,6 +76,12 @@ td.n{text-align:right;width:70px}
   .rpT .chk{width:24px;text-align:center}
   .rpT tfoot td{font-weight:700;border-top:2px solid #000;border-bottom:0}
   .rpSign{display:flex;justify-content:space-between;margin-top:28px}
+  body.printing #printArea.lb{font-size:8pt}
+  .lbl{width:57mm;height:32mm;box-sizing:border-box;padding:1.5mm 2mm;overflow:hidden;display:flex;flex-direction:column;gap:.6mm;page-break-after:always;break-after:page;font-family:Arial,Helvetica,sans-serif;color:#000}
+  .lbl:last-child{page-break-after:auto;break-after:auto}
+  .lbTop{display:flex;justify-content:space-between;gap:2mm;font-size:7.5pt;font-weight:700;text-transform:uppercase;border-bottom:.4mm solid #000;padding-bottom:.4mm;white-space:nowrap;overflow:hidden}
+  .lbClient{font-weight:800;line-height:1.05;overflow:hidden;max-height:13mm}
+  .lbItems{line-height:1.15;overflow:hidden;flex:1}
 }
 #pttBadge{position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:50;padding:12px 28px;border-radius:999px;background:#666;color:#fff;font-size:clamp(20px,2vw,30px);font-weight:700;box-shadow:0 6px 24px rgba(0,0,0,.3);pointer-events:none}
 #pttBadge.live{background:var(--ok);animation:p 1.2s infinite}
@@ -257,7 +262,7 @@ dialog#askDlg::backdrop{background:rgba(0,0,0,.5)}
       <input id="typed" placeholder="Albo wpisz to, co byś powiedział…" style="flex:1">
       <button class="btn" id="typedGo">Wyślij</button>
     </div>
-    <p class="small" style="margin:8px 0 0">Komendy: <b>„następny klient”</b>, <b>„cofnij”</b>, <b>„zapisz”</b> (zapisuje na magazyn), <b>„drukuj raport”</b> (strona dla każdej trasy). Wszystko naraz: <b>„Hotel Pod Lipami, 8 kilo, 20 sztuk”</b> albo „Hotel Pod Lipami, ręczniki 20 sztuk 8 kilo” (nazwę asortymentu można pominąć, gdy klient ma tylko jedną pozycję). Przykład: „prześcieradła 20”, „ręczniki 15, poszewki 30”, „pościel 12,5 kilo”, „ręczniki 20 sztuk 8 kilo”.</p>
+    <p class="small" style="margin:8px 0 0">Komendy: <b>„następny klient”</b>, <b>„cofnij”</b>, <b>„zapisz”</b> (zapisuje na magazyn), <b>„drukuj raport”</b> (strona dla każdej trasy), <b>„drukuj etykiety”</b> (etykieta dla każdego klienta). Wszystko naraz: <b>„Hotel Pod Lipami, 8 kilo, 20 sztuk”</b> albo „Hotel Pod Lipami, ręczniki 20 sztuk 8 kilo” (nazwę asortymentu można pominąć, gdy klient ma tylko jedną pozycję). Przykład: „prześcieradła 20”, „ręczniki 15, poszewki 30”, „pościel 12,5 kilo”, „ręczniki 20 sztuk 8 kilo”.</p>
     </div>
     <div class="log" id="log"></div>
   </div>
@@ -283,7 +288,7 @@ dialog#askDlg::backdrop{background:rgba(0,0,0,.5)}
     </div>
   </div>
   <div class="card" id="stockCard">
-    <div class="row" style="justify-content:space-between"><h2 style="margin:0">📦 Stan magazynu <span id="stCount"></span></h2><span class="row" style="gap:6px"><button class="btn" id="stPrint">🖨 Drukuj raport</button><button class="btn" id="stRefresh">Odśwież</button></span></div>
+    <div class="row" style="justify-content:space-between"><h2 style="margin:0">📦 Stan magazynu <span id="stCount"></span></h2><span class="row" style="gap:6px"><button class="btn" id="stPrint">🖨 Drukuj raport</button><button class="btn" id="stLabels">🏷 Etykiety</button><button class="btn" id="stRefresh">Odśwież</button></span></div>
     <div id="stList" class="scroll" style="margin-top:8px"></div>
     <details id="stRecentBox"><summary class="small">Ostatnio przyjęte na magazyn</summary><div id="stRecent" class="scroll"></div></details>
   </div>
@@ -462,6 +467,11 @@ dialog#askDlg::backdrop{background:rgba(0,0,0,.5)}
     <label><input type="checkbox" id="aHideVoice" style="width:auto"> Ukryj głosowe wpisywanie (zostaje tylko ekran dotykowy)</label>
     <label><input type="checkbox" id="aHideDate" style="width:auto"> Ukryj wybór daty trasy (trasa zapisuje się z dzisiejszą datą)</label>
     <p class="small" id="aSaved" style="margin:6px 0 0"></p>
+  </div>
+  <div class="card">
+    <h2>Drukarka etykiet</h2>
+    <p class="small" style="margin:0 0 8px">Etykiety 57×32 mm (np. AIMO 650). W oknie drukowania wybierz drukarkę etykiet; Chrome zapamięta wybór. Komenda głosowa: „drukuj etykiety”.</p>
+    <button class="btn" id="lbTest">🏷 Drukuj etykietę testową</button>
   </div>
   <div class="card" id="voiceSettings">
     <h2>Głos</h2>

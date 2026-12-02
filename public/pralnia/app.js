@@ -244,6 +244,7 @@ async function handle(alts) {
   const text = alts[0]; const t = norm(text);
   if (!t) return;
   $("#heard").textContent = "„" + text + "”";
+  if (/etykiet|naklejk/.test(t) && /drukuj|wydrukuj|etykiety/.test(t) && !/\d/.test(t)) { log("Drukuj etykiety", "ok"); await printLabels(true); return; }
   if (/drukuj|wydrukuj|raport/.test(t) && !/\d/.test(t)) { log("Drukuj raport", "ok"); await printReport(true); return; }
   if (/koniec trasy|koniec tras|zakoncz trase|^zapisz|zapisz na magazyn|koniec wpisu/.test(t)) { log("Zapis na magazyn", "ok"); await finishRoute(true); return; }
   if (/^(cofnij|usun ostatni)/.test(t)) {
@@ -1335,13 +1336,60 @@ async function printReport(spoken) {
     }
     h += `<div class="rpSign"><span>Wydał(a): ……………………</span><span>Kierowca: ……………………</span></div></div>`;
   }
-  $("#printArea").innerHTML = h;
   log("Raport: " + order.length + (order.length === 1 ? " trasa" : " tras"), "ok");
   if (spoken) await say("Drukuję raport", { thenListen: false });
+  doPrint(h, "A4", "rp");
+}
+$("#stPrint").onclick = () => printReport(false);
+// druk: treść do #printArea, rozmiar strony ustawiany na czas drukowania (A4 albo etykieta)
+function doPrint(html, pageSize, kind) {
+  $("#printArea").innerHTML = html;
+  $("#printArea").className = kind;
+  let ps = document.getElementById("printPage");
+  if (!ps) { ps = document.createElement("style"); ps.id = "printPage"; document.head.append(ps); }
+  ps.textContent = `@page{size:${pageSize};margin:${kind === "lb" ? "0" : "14mm"}}`;
   document.body.classList.add("printing");
   setTimeout(() => { window.print(); document.body.classList.remove("printing"); }, 50);
 }
-$("#stPrint").onclick = () => printReport(false);
+
+// ---------- etykiety 57×32 mm (drukarka AIMO 650) ----------
+// Jedna etykieta na klienta z praniem w magazynie: trasa, klient (duże litery), asortyment, data.
+// Komenda głosowa „drukuj etykiety” albo przycisk 🏷 przy stanie magazynu; etykieta testowa w Ustawieniach.
+const LABEL_SIZE = "57mm 32mm";
+const fitPt = (text, maxPt, widthChars) => Math.max(7, Math.min(maxPt, Math.floor(maxPt * widthChars / Math.max(text.length, 1))));
+function labelHtml({ line, client, items, date }) {
+  return `<div class="lbl"><div class="lbTop"><span>${esc(line || "")}</span><span>${esc(date)}</span></div>` +
+    `<div class="lbClient" style="font-size:${fitPt(client, 17, 13)}pt">${esc(client)}</div>` +
+    `<div class="lbItems" style="font-size:${items.length > 60 ? 6.5 : 8}pt">${esc(items)}</div></div>`;
+}
+const shortDate = d => d.toLocaleDateString("pl-PL", { day: "2-digit", month: "2-digit" }) + " " + d.toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" });
+async function printLabels(spoken) {
+  if (local.route.length) {
+    if (spoken) await say("Najpierw powiedz zapisz"); else bigAlert("Najpierw zapisz wyprane pranie na magazyn, potem drukuj etykiety.");
+    return;
+  }
+  await loadStock();
+  const by = new Map();
+  for (const x of st.stock) { if (x.qty <= 0 && x.kg <= 0) continue; if (!by.has(x.client)) by.set(x.client, []); by.get(x.client).push(x); }
+  if (!by.size) { if (spoken) await say("Magazyn jest pusty"); else bigAlert("Magazyn jest pusty. Nie ma etykiet do wydruku."); return; }
+  const lineOrder = new Map((cat().lines || []).map((l, i) => [l.id, i]));
+  const cl = name => cat().clients.find(c => c.name === name);
+  const rank = name => { const c = cl(name); return c && lineOrder.has(c.lineId) ? lineOrder.get(c.lineId) : 999; };
+  const names = [...by.keys()].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b, "pl"));
+  const date = shortDate(new Date());
+  const h = names.map(n => labelHtml({ line: lineOfClient(n) || "bez trasy", client: n, date,
+    items: by.get(n).map(r => r.item + " " + fmtEntry(r)).join(" · ") })).join("");
+  log("Etykiety: " + names.length, "ok");
+  if (spoken) await say("Drukuję etykiety", { thenListen: false });
+  doPrint(h, LABEL_SIZE, "lb");
+}
+function printTestLabel() {
+  const c = cat().clients[0];
+  doPrint(labelHtml({ line: c ? lineOfClient(c.name) || "Trasa" : "Trasa", client: c ? c.name : "Hotel Pod Lipami", date: shortDate(new Date()),
+    items: "pościel 20 szt. · 8 kg · ręczniki 35 szt. · 12,5 kg" }), LABEL_SIZE, "lb");
+}
+$("#stLabels").onclick = () => printLabels(false);
+$("#lbTest").onclick = printTestLabel;
 
 // ---------- trasa kierowcy ----------
 // 1. trasa (np. „Sanok”) -> 2. klienci tej trasy: pranie w magazynie i zgłoszenia „do odebrania”
