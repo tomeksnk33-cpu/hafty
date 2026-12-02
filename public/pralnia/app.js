@@ -1398,10 +1398,10 @@ const LABEL_SIZE = "57mm 32mm";
 const fitPt = (text, maxPt, widthChars) => Math.max(7, Math.min(maxPt, Math.floor(maxPt * widthChars / Math.max(text.length, 1))));
 function labelHtml({ line, client, items, date }) {
   return `<div class="lbl"><div class="lbTop"><span>${esc(line || "")}</span><span>${esc(date)}</span></div>` +
-    `<div class="lbClient" style="font-size:${fitPt(client, 17, 13)}pt">${esc(client)}</div>` +
+    `<div class="lbClient" style="font-size:${fitPt(client, 15, 14)}pt">${esc(client)}</div>` +
     `<div class="lbItems" style="font-size:${items.length > 60 ? 6.5 : 8}pt">${esc(items)}</div></div>`;
 }
-const shortDate = d => d.toLocaleDateString("pl-PL", { day: "2-digit", month: "2-digit" }) + " " + d.toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" });
+const shortDate = d => d.toLocaleDateString("pl-PL", { day: "2-digit", month: "2-digit" }) + "\u2003\u2003" + d.toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" });
 async function printLabels(spoken) {
   if (local.route.length) {
     if (spoken) await say("Najpierw powiedz zapisz"); else bigAlert("Najpierw zapisz wyprane pranie na magazyn, potem drukuj etykiety.");
