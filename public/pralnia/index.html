@@ -258,6 +258,7 @@ dialog#askDlg::backdrop{background:rgba(0,0,0,.5)}
     <div class="state" id="state">Naciśnij przycisk i podaj nazwę klienta.</div>
     <div class="current" id="current"></div>
     <div class="heard" id="heard"></div>
+    <button class="btn" id="commitCancel" hidden style="width:100%;margin-top:8px;font-size:18px;font-weight:700">✕ Nie zapisuj (popraw)</button>
     <div class="row" style="margin-top:10px">
       <input id="typed" placeholder="Albo wpisz to, co byś powiedział…" style="flex:1">
       <button class="btn" id="typedGo">Wyślij</button>
@@ -476,6 +477,8 @@ dialog#askDlg::backdrop{background:rgba(0,0,0,.5)}
   <div class="card" id="voiceSettings">
     <h2>Głos</h2>
     <label><input type="checkbox" id="sRepeat" style="width:auto"> Powtarzaj na głos zapisany asortyment i ilość</label>
+    <label style="margin-top:10px"><input type="checkbox" id="sAutoSave" style="width:auto"> Zapisuj od razu po powtórzeniu (bez listy do zatwierdzenia). Na „nie”, „wróć” albo „popraw” w ciągu 4 sekund wpis się nie zapisze.</label>
+    <label style="margin-top:6px"><input type="checkbox" id="sAutoLabel" style="width:auto"> Po zapisie drukuj etykietę (57×32 mm)</label>
     <label style="margin-top:10px"><input type="checkbox" id="sPtt" style="width:auto"> Mów tylko przy wciśniętym przycisku (pedał nożny albo przytrzymanie przycisku na ekranie)</label>
     <div id="pttKeyRow" hidden style="margin-top:8px">
       <div class="row"><button class="btn" id="pttAssign">Przypisz przycisk</button> <button class="btn" id="pttClear" hidden>Usuń przycisk</button></div>

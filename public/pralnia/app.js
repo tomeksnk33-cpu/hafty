@@ -232,7 +232,9 @@ function ui() {
   $("#mic").classList.toggle("pulse", running);
   $("#pttBadge").hidden = true;
   }
-  $("#state").innerHTML = mode === "client" ? "Czekam na <b>nazwę klienta</b>" : "Klient: podaj <b>asortyment i ilość</b>";
+  $("#state").innerHTML = commitPending ? "Zapisuję za chwilę: <b>" + esc(commitPending.entries.map(e => e.client + " – " + e.item + " " + fmtEntry(e)).join("; ")) + "</b><br>Powiedz <b>„nie”</b>, <b>„wróć”</b> albo <b>„popraw”</b>, żeby nie zapisywać."
+    : mode === "client" ? "Czekam na <b>nazwę klienta</b>" : "Klient: podaj <b>asortyment i ilość</b>";
+  $("#commitCancel").hidden = !commitPending;
   $("#current").textContent = currentClient ? currentClient.name : "";
   renderClientGeo(); renderTouch();
   $("#who").textContent = local.worker || "";
@@ -244,6 +246,10 @@ async function handle(alts) {
   const text = alts[0]; const t = norm(text);
   if (!t) return;
   $("#heard").textContent = "„" + text + "”";
+  if (commitPending) {
+    if (/^(nie|wroc|popraw|cofnij|anuluj|zle|stop|poprawka)\b/.test(t)) { cancelCommit(); await say("Nie zapisano. Powtórz"); return; }
+    await commitNow(); // nowe dane: poprzedni wpis zapisuje się od razu
+  }
   if (/etykiet|naklejk/.test(t) && /drukuj|wydrukuj|etykiety/.test(t) && !/\d/.test(t)) { log("Drukuj etykiety", "ok"); await printLabels(true); return; }
   if (/drukuj|wydrukuj|raport/.test(t) && !/\d/.test(t)) { log("Drukuj raport", "ok"); await printReport(true); return; }
   if (/koniec trasy|koniec tras|zakoncz trase|^zapisz|zapisz na magazyn|koniec wpisu/.test(t)) { log("Zapis na magazyn", "ok"); await finishRoute(true); return; }
@@ -294,13 +300,13 @@ async function handle(alts) {
   await addParsed(parsed);
 }
 async function addParsed(parsed, prefix) {
-  const said = [];
-  if (!local.routeId) local.routeId = newId();
+  const said = [], fresh = [];
+  if (!local.routeId && !autoSave()) local.routeId = newId();
   for (const { item, qtys } of parsed.res) {
     const e = resolveQty(item, qtys);
     if (e.missing) { log(item.name + ": " + e.missing, "warn"); said.push(item.name + ", " + e.missing); continue; }
     const entry = { client: currentClient.name, item: item.name, ...e, t: Date.now() };
-    local.route.push(entry);
+    if (autoSave()) fresh.push(entry); else local.route.push(entry);
     log(currentClient.name + ": " + item.name + " × " + fmtEntry(entry), "ok"); said.push(item.name + " " + sayEntry(entry));
   }
   for (const u of parsed.unknown) log("Nieznany asortyment: „" + u + "”", "bad");
@@ -308,7 +314,39 @@ async function addParsed(parsed, prefix) {
   let speech = local.repeat ? said.join(", ") : "OK";
   if (prefix && local.repeat) speech = prefix + ", " + speech;
   if (parsed.unknown.length) speech += ". Brak asortymentu: " + parsed.unknown.join(", ");
+  if (fresh.length) { commitPending = { entries: fresh, timer: null }; ui(); }
   await say(speech);
+  armCommit();
+}
+
+// ---------- zapis od razu, bez listy do zatwierdzenia ----------
+// Po powtórzeniu głosowym aplikacja czeka chwilę na „nie” / „wróć” / „popraw”.
+// Jeśli nic takiego nie padnie, wpis idzie od razu do bazy (magazyn) i drukuje się etykieta.
+// Bez internetu wpis czeka na urządzeniu i wyśle się sam (jak dotąd).
+let commitPending = null; // { entries, timer }
+const COMMIT_MS = 4000;
+const autoSave = () => local.autoSave !== false;
+const autoLabel = () => local.autoLabel !== false;
+function armCommit() {
+  if (!commitPending) return;
+  clearTimeout(commitPending.timer);
+  commitPending.timer = setTimeout(() => commitNow(), COMMIT_MS);
+}
+function holdCommit() { if (commitPending) clearTimeout(commitPending.timer); } // pedał wciśnięty: czekamy, co powie
+function cancelCommit() {
+  if (!commitPending) return;
+  clearTimeout(commitPending.timer);
+  log("Nie zapisano: " + commitPending.entries.map(e => e.client + " – " + e.item + " " + fmtEntry(e)).join("; "), "warn");
+  commitPending = null; ui();
+}
+async function commitNow() {
+  const p = commitPending; if (!p) return;
+  clearTimeout(p.timer); commitPending = null; ui();
+  local.pending.push({ kind: "magazyn", id: newId(), date: new Date().toISOString(), route: plain(p.entries) });
+  save();
+  if (autoLabel()) printEntryLabels(p.entries);
+  const ok = await flushPending(false);
+  log((ok ? "✓ Zapisano: " : "Zapisze się po powrocie internetu: ") + p.entries.map(e => e.client + " – " + e.item + " " + fmtEntry(e)).join("; "), ok ? "ok" : "warn");
 }
 
 // ---------- jednostki ----------
@@ -559,6 +597,7 @@ function pttDown() {
   if (pttHeld) return;
   if (!SR) { bigAlert("Ta przeglądarka nie obsługuje rozpoznawania mowy. Użyj Chrome."); return; }
   if (running) stop();
+  holdCommit();
   if ("speechSynthesis" in window) speechSynthesis.cancel();
   speaking = false;
   if (!pttRec) pttRec = setupPttRec();
@@ -575,7 +614,7 @@ function pttUp() {
 async function pttProcess() {
   const parts = pttParts.length ? pttParts : (pttInterim ? [pttInterim] : []);
   pttParts = []; pttInterim = null;
-  if (!parts.length) { log("Nic nie usłyszałem – trzymaj przycisk, mów, a puść dopiero po ostatnim słowie.", "warn"); return; }
+  if (!parts.length) { armCommit(); log("Nic nie usłyszałem – trzymaj przycisk, mów, a puść dopiero po ostatnim słowie.", "warn"); return; }
   // wszystko powiedziane przy jednym wciśnięciu pedału to jedno zdanie (np. „Hotel Pod Lipami, 8 kilo, 20 sztuk”)
   if (!pttHeld) await handle([parts.map(p => p[0]).join(" ")]);
 }
@@ -1383,6 +1422,10 @@ async function printLabels(spoken) {
   if (spoken) await say("Drukuję etykiety", { thenListen: false });
   doPrint(h, LABEL_SIZE, "lb");
 }
+function printEntryLabels(entries) {
+  const date = shortDate(new Date());
+  doPrint(entries.map(e => labelHtml({ line: lineOfClient(e.client) || "bez trasy", client: e.client, date, items: e.item + " " + fmtEntry(e) })).join(""), LABEL_SIZE, "lb");
+}
 function printTestLabel() {
   const c = cat().clients[0];
   doPrint(labelHtml({ line: c ? lineOfClient(c.name) || "Trasa" : "Trasa", client: c ? c.name : "Hotel Pod Lipami", date: shortDate(new Date()),
@@ -1390,6 +1433,11 @@ function printTestLabel() {
 }
 $("#stLabels").onclick = () => printLabels(false);
 $("#lbTest").onclick = printTestLabel;
+$("#commitCancel").onclick = () => { cancelCommit(); };
+$("#sAutoSave").checked = autoSave();
+$("#sAutoSave").onchange = e => { local.autoSave = e.target.checked; save(); };
+$("#sAutoLabel").checked = autoLabel();
+$("#sAutoLabel").onchange = e => { local.autoLabel = e.target.checked; save(); };
 
 // ---------- trasa kierowcy ----------
 // 1. trasa (np. „Sanok”) -> 2. klienci tej trasy: pranie w magazynie i zgłoszenia „do odebrania”
