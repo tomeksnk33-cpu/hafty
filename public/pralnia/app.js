@@ -232,7 +232,9 @@ function ui() {
   $("#mic").classList.toggle("pulse", running);
   $("#pttBadge").hidden = true;
   }
-  $("#state").innerHTML = mode === "client" ? "Czekam na <b>nazwę klienta</b>" : "Klient: podaj <b>asortyment i ilość</b>";
+  $("#state").innerHTML = commitPending ? "Zapisuję za chwilę: <b>" + esc(commitPending.entries.map(e => e.client + " – " + e.item + " " + fmtEntry(e)).join("; ")) + "</b><br>Powiedz <b>„nie”</b>, <b>„wróć”</b> albo <b>„popraw”</b>, żeby nie zapisywać."
+    : mode === "client" ? "Czekam na <b>nazwę klienta</b>" : "Klient: podaj <b>asortyment i ilość</b>";
+  $("#commitCancel").hidden = !commitPending;
   $("#current").textContent = currentClient ? currentClient.name : "";
   renderClientGeo(); renderTouch();
   $("#who").textContent = local.worker || "";
@@ -244,6 +246,11 @@ async function handle(alts) {
   const text = alts[0]; const t = norm(text);
   if (!t) return;
   $("#heard").textContent = "„" + text + "”";
+  if (commitPending) {
+    if (/^(nie|wroc|popraw|cofnij|anuluj|zle|stop|poprawka)\b/.test(t)) { cancelCommit(); await say("Nie zapisano. Powtórz"); return; }
+    await commitNow(); // nowe dane: poprzedni wpis zapisuje się od razu
+  }
+  if (/etykiet|naklejk/.test(t) && /drukuj|wydrukuj|etykiety/.test(t) && !/\d/.test(t)) { log("Drukuj etykiety", "ok"); await printLabels(true); return; }
   if (/drukuj|wydrukuj|raport/.test(t) && !/\d/.test(t)) { log("Drukuj raport", "ok"); await printReport(true); return; }
   if (/koniec trasy|koniec tras|zakoncz trase|^zapisz|zapisz na magazyn|koniec wpisu/.test(t)) { log("Zapis na magazyn", "ok"); await finishRoute(true); return; }
   if (/^(cofnij|usun ostatni)/.test(t)) {
@@ -293,13 +300,13 @@ async function handle(alts) {
   await addParsed(parsed);
 }
 async function addParsed(parsed, prefix) {
-  const said = [];
-  if (!local.routeId) local.routeId = newId();
+  const said = [], fresh = [];
+  if (!local.routeId && !autoSave()) local.routeId = newId();
   for (const { item, qtys } of parsed.res) {
     const e = resolveQty(item, qtys);
     if (e.missing) { log(item.name + ": " + e.missing, "warn"); said.push(item.name + ", " + e.missing); continue; }
     const entry = { client: currentClient.name, item: item.name, ...e, t: Date.now() };
-    local.route.push(entry);
+    if (autoSave()) fresh.push(entry); else local.route.push(entry);
     log(currentClient.name + ": " + item.name + " × " + fmtEntry(entry), "ok"); said.push(item.name + " " + sayEntry(entry));
   }
   for (const u of parsed.unknown) log("Nieznany asortyment: „" + u + "”", "bad");
@@ -307,7 +314,39 @@ async function addParsed(parsed, prefix) {
   let speech = local.repeat ? said.join(", ") : "OK";
   if (prefix && local.repeat) speech = prefix + ", " + speech;
   if (parsed.unknown.length) speech += ". Brak asortymentu: " + parsed.unknown.join(", ");
+  if (fresh.length) { commitPending = { entries: fresh, timer: null }; ui(); }
   await say(speech);
+  armCommit();
+}
+
+// ---------- zapis od razu, bez listy do zatwierdzenia ----------
+// Po powtórzeniu głosowym aplikacja czeka chwilę na „nie” / „wróć” / „popraw”.
+// Jeśli nic takiego nie padnie, wpis idzie od razu do bazy (magazyn) i drukuje się etykieta.
+// Bez internetu wpis czeka na urządzeniu i wyśle się sam (jak dotąd).
+let commitPending = null; // { entries, timer }
+const COMMIT_MS = 4000;
+const autoSave = () => local.autoSave !== false;
+const autoLabel = () => local.autoLabel !== false;
+function armCommit() {
+  if (!commitPending) return;
+  clearTimeout(commitPending.timer);
+  commitPending.timer = setTimeout(() => commitNow(), COMMIT_MS);
+}
+function holdCommit() { if (commitPending) clearTimeout(commitPending.timer); } // pedał wciśnięty: czekamy, co powie
+function cancelCommit() {
+  if (!commitPending) return;
+  clearTimeout(commitPending.timer);
+  log("Nie zapisano: " + commitPending.entries.map(e => e.client + " – " + e.item + " " + fmtEntry(e)).join("; "), "warn");
+  commitPending = null; ui();
+}
+async function commitNow() {
+  const p = commitPending; if (!p) return;
+  clearTimeout(p.timer); commitPending = null; ui();
+  local.pending.push({ kind: "magazyn", id: newId(), date: new Date().toISOString(), route: plain(p.entries) });
+  save();
+  if (autoLabel()) printEntryLabels(p.entries);
+  const ok = await flushPending(false);
+  log((ok ? "✓ Zapisano: " : "Zapisze się po powrocie internetu: ") + p.entries.map(e => e.client + " – " + e.item + " " + fmtEntry(e)).join("; "), ok ? "ok" : "warn");
 }
 
 // ---------- jednostki ----------
@@ -558,6 +597,7 @@ function pttDown() {
   if (pttHeld) return;
   if (!SR) { bigAlert("Ta przeglądarka nie obsługuje rozpoznawania mowy. Użyj Chrome."); return; }
   if (running) stop();
+  holdCommit();
   if ("speechSynthesis" in window) speechSynthesis.cancel();
   speaking = false;
   if (!pttRec) pttRec = setupPttRec();
@@ -574,7 +614,7 @@ function pttUp() {
 async function pttProcess() {
   const parts = pttParts.length ? pttParts : (pttInterim ? [pttInterim] : []);
   pttParts = []; pttInterim = null;
-  if (!parts.length) { log("Nic nie usłyszałem – trzymaj przycisk, mów, a puść dopiero po ostatnim słowie.", "warn"); return; }
+  if (!parts.length) { armCommit(); log("Nic nie usłyszałem – trzymaj przycisk, mów, a puść dopiero po ostatnim słowie.", "warn"); return; }
   // wszystko powiedziane przy jednym wciśnięciu pedału to jedno zdanie (np. „Hotel Pod Lipami, 8 kilo, 20 sztuk”)
   if (!pttHeld) await handle([parts.map(p => p[0]).join(" ")]);
 }
@@ -1335,13 +1375,105 @@ async function printReport(spoken) {
     }
     h += `<div class="rpSign"><span>Wydał(a): ……………………</span><span>Kierowca: ……………………</span></div></div>`;
   }
-  $("#printArea").innerHTML = h;
   log("Raport: " + order.length + (order.length === 1 ? " trasa" : " tras"), "ok");
   if (spoken) await say("Drukuję raport", { thenListen: false });
+  doPrint(h, "A4", "rp");
+}
+$("#stPrint").onclick = () => printReport(false);
+// druk: treść do #printArea, rozmiar strony ustawiany na czas drukowania (A4 albo etykieta)
+function doPrint(html, pageSize, kind) {
+  $("#printArea").innerHTML = html;
+  $("#printArea").className = kind;
+  let ps = document.getElementById("printPage");
+  if (!ps) { ps = document.createElement("style"); ps.id = "printPage"; document.head.append(ps); }
+  ps.textContent = `@page{size:${pageSize};margin:${kind === "lb" ? "0" : "14mm"}}`;
   document.body.classList.add("printing");
   setTimeout(() => { window.print(); document.body.classList.remove("printing"); }, 50);
 }
-$("#stPrint").onclick = () => printReport(false);
+
+// ---------- etykiety 57×32 mm (drukarka AIMO 650) ----------
+// Jedna etykieta na klienta z praniem w magazynie: trasa, klient (duże litery), asortyment, data.
+// Komenda głosowa „drukuj etykiety” albo przycisk 🏷 przy stanie magazynu; etykieta testowa w Ustawieniach.
+const LABEL_SIZE = "57mm 32mm";
+const fitPt = (text, maxPt, widthChars) => Math.max(7, Math.min(maxPt, Math.floor(maxPt * widthChars / Math.max(text.length, 1))));
+function labelHtml({ line, client, items, date }) {
+  return `<div class="lbl"><div class="lbTop"><span>${esc(line || "")}</span><span>${esc(date)}</span></div>` +
+    `<div class="lbClient" style="font-size:${fitPt(client, 17, 13)}pt">${esc(client)}</div>` +
+    `<div class="lbItems" style="font-size:${items.length > 60 ? 6.5 : 8}pt">${esc(items)}</div></div>`;
+}
+const shortDate = d => d.toLocaleDateString("pl-PL", { day: "2-digit", month: "2-digit" }) + " " + d.toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" });
+async function printLabels(spoken) {
+  if (local.route.length) {
+    if (spoken) await say("Najpierw powiedz zapisz"); else bigAlert("Najpierw zapisz wyprane pranie na magazyn, potem drukuj etykiety.");
+    return;
+  }
+  await loadStock();
+  const by = new Map();
+  for (const x of st.stock) { if (x.qty <= 0 && x.kg <= 0) continue; if (!by.has(x.client)) by.set(x.client, []); by.get(x.client).push(x); }
+  if (!by.size) { if (spoken) await say("Magazyn jest pusty"); else bigAlert("Magazyn jest pusty. Nie ma etykiet do wydruku."); return; }
+  const lineOrder = new Map((cat().lines || []).map((l, i) => [l.id, i]));
+  const cl = name => cat().clients.find(c => c.name === name);
+  const rank = name => { const c = cl(name); return c && lineOrder.has(c.lineId) ? lineOrder.get(c.lineId) : 999; };
+  const names = [...by.keys()].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b, "pl"));
+  const date = shortDate(new Date());
+  const list = names.map(n => ({ line: lineOfClient(n) || "bez trasy", client: n, date,
+    items: by.get(n).map(r => r.item + " " + fmtEntry(r)).join(" · ") }));
+  log("Etykiety: " + names.length, "ok");
+  if (spoken) await say("Drukuję etykiety", { thenListen: false });
+  printLabelData(list);
+}
+// Etykiety idą na drukarkę wybraną w Ustawieniach przez program pomocniczy na tym komputerze
+// (bez okna drukowania). Bez programu albo bez wybranej drukarki: zwykłe okno drukowania Chrome.
+const HELPER = "http://127.0.0.1:47800";
+const asciiJson = o => JSON.stringify(o).replace(/[\u007f-\uffff]/g, c => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
+async function printLabelData(list) {
+  if (local.labelPrinter) {
+    try {
+      const ctrl = new AbortController(); const tm = setTimeout(() => ctrl.abort(), 15000);
+      const r = await fetch(HELPER + "/etykiety", { method: "POST", mode: "cors", headers: { "Content-Type": "application/json" }, body: asciiJson({ printer: local.labelPrinter, w: 57, h: 32, labels: list }), signal: ctrl.signal });
+      clearTimeout(tm);
+      if (!r.ok) throw new Error(await r.text());
+      return;
+    } catch (e) { log("Drukarka etykiet bez okna nie zadziałała (" + (e.message || "brak programu") + "). Otwieram okno drukowania.", "warn"); }
+  }
+  doPrint(list.map(labelHtml).join(""), LABEL_SIZE, "lb");
+}
+function printEntryLabels(entries) {
+  const date = shortDate(new Date());
+  printLabelData(entries.map(e => ({ line: lineOfClient(e.client) || "bez trasy", client: e.client, date, items: e.item + " " + fmtEntry(e) })));
+}
+function printTestLabel() {
+  const c = cat().clients[0];
+  printLabelData([{ line: c ? lineOfClient(c.name) || "Trasa" : "Trasa", client: c ? c.name : "Hotel Pod Lipami", date: shortDate(new Date()),
+    items: "pościel 20 szt. · 8 kg · ręczniki 35 szt. · 12,5 kg" }]);
+}
+// wybór drukarki etykiet (lista z programu pomocniczego), zapamiętany na tym komputerze
+async function loadPrinters() {
+  const sel = $("#lbPrinter"), info = $("#lbInfo");
+  info.textContent = "Pobieram listę drukarek…";
+  try {
+    const r = await fetch(HELPER + "/drukarki", { mode: "cors" });
+    if (!r.ok) throw new Error();
+    const d = await r.json();
+    const names = [].concat(d.printers || []);
+    if (local.labelPrinter && !names.includes(local.labelPrinter)) names.push(local.labelPrinter);
+    sel.innerHTML = "<option value=''>— okno drukowania Chrome —</option>" + names.map(n => `<option ${n === local.labelPrinter ? "selected" : ""}>${esc(n)}</option>`).join("");
+    info.textContent = "Drukarka domyślna Windows: " + (d.default || "?") + ". Raport A4 idzie na domyślną drukarkę.";
+  } catch (e) {
+    sel.innerHTML = "<option value=''>— okno drukowania Chrome —</option>" + (local.labelPrinter ? `<option selected>${esc(local.labelPrinter)}</option>` : "");
+    info.innerHTML = "Program pomocniczy nie odpowiada. Zainstaluj nową wersję ze strony <a href='/kiosk'>/kiosk</a>.";
+  }
+}
+$("#lbPrinter").onchange = e => { local.labelPrinter = e.target.value || ""; save(); };
+$("#lbRefresh").onclick = loadPrinters;
+if (local.labelPrinter) $("#lbPrinter").innerHTML = `<option value=''>— okno drukowania Chrome —</option><option selected>${esc(local.labelPrinter)}</option>`;
+$("#stLabels").onclick = () => printLabels(false);
+$("#lbTest").onclick = printTestLabel;
+$("#commitCancel").onclick = () => { cancelCommit(); };
+$("#sAutoSave").checked = autoSave();
+$("#sAutoSave").onchange = e => { local.autoSave = e.target.checked; save(); };
+$("#sAutoLabel").checked = autoLabel();
+$("#sAutoLabel").onchange = e => { local.autoLabel = e.target.checked; save(); };
 
 // ---------- trasa kierowcy ----------
 // 1. trasa (np. „Sanok”) -> 2. klienci tej trasy: pranie w magazynie i zgłoszenia „do odebrania”
