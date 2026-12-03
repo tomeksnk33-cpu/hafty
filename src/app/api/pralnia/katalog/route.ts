@@ -94,6 +94,7 @@ export async function GET() {
   });
   const lines = await prisma.laundryLine.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } });
   const settings = await laundrySettings();
+  const prefs = await prisma.user.findUnique({ where: { id: user.id }, select: { laundryPrefs: true } });
 
   const usage = await laundryUsage();
   const items = rows.filter((r) => r.kind === LaundryCatalogKind.ITEM);
@@ -101,7 +102,7 @@ export async function GET() {
   // `visits` (ile tras z tym klientem) i `items` (asortyment klienta, najczęstszy
   // najpierw) układają przyciski na ekranie dotykowym trasy.
   return NextResponse.json({
-    user: { name: user.name, isAdmin: user.isAdmin, canManage: user.canManageLaundry, canDrive: user.canDriveLaundry, canStock: user.canStockLaundry },
+    user: { name: user.name, isAdmin: user.isAdmin, canManage: user.canManageLaundry, canDrive: user.canDriveLaundry, canStock: user.canStockLaundry, prefs: prefs?.laundryPrefs ?? null },
     lines,
     settings,
     clients: rows
