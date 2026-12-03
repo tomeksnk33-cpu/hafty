@@ -7,6 +7,7 @@
 # GET /drukarki - lista drukarek Windows (JSON).
 # POST /etykiety - JSON {printer, w, h, labels:[{line, date, client, items}]}
 #   drukuje etykiety (w x h mm, domyslnie 57 x 32) na wskazanej drukarce.
+# GET /ustawienia, POST /ustawienia - ustawienia stanowiska pralni (JSON) zapisane w pliku obok programu.
 # Instaluje go zainstaluj-wylaczanie.cmd (uruchamianie przy logowaniu do Windows).
 
 param(
@@ -14,7 +15,9 @@ param(
   [string[]]$Origins = @("https://gtm-bukowski.vercel.app")
 )
 
-$Version = "3"
+$Version = "4"
+# ustawienia stanowiska pralni (pedal, drukarka etykiet) - przezywaja czyszczenie danych Chrome
+$PrefsFile = Join-Path $PSScriptRoot "ustawienia-pralni.json"
 Add-Type -AssemblyName System.Drawing
 
 function Print-Labels($req) {
@@ -135,6 +138,16 @@ while ($true) {
         $status = "200 OK"; $ctype = "application/json"
         $body = (@{ printers = $names; default = $def } | ConvertTo-Json -Compress)
       } else { $status = "403 Forbidden"; $body = "brak dostepu" }
+    }
+    elseif ($path -eq "/ustawienia") {
+      if (-not $allowed) { $status = "403 Forbidden"; $body = "brak dostepu" }
+      elseif ($method -eq "POST") {
+        try { $null = $reqBody | ConvertFrom-Json; [System.IO.File]::WriteAllText($PrefsFile, $reqBody, [System.Text.Encoding]::ASCII); $status = "200 OK"; $body = "ok" }
+        catch { $status = "400 Bad Request"; $body = "zle dane" }
+      } else {
+        $status = "200 OK"; $ctype = "application/json"
+        $body = if (Test-Path $PrefsFile) { [System.IO.File]::ReadAllText($PrefsFile) } else { "{}" }
+      }
     }
     elseif ($path -eq "/etykiety" -and $method -eq "POST") {
       if ($allowed) {

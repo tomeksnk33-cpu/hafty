@@ -38,6 +38,9 @@ model User {
   canUseTimeclock       Boolean  @default(true)
   /// Dostęp do listy obecności Brzozów (/obecnosc). Administrator ma zawsze.
   canUseAttendance      Boolean  @default(false)
+  /// Ustawienia stanowiska pralni zapisane na koncie (pedał, drukarka etykiet, zapis od razu),
+  /// żeby nie ginęły, gdy przeglądarka czyści dane strony.
+  laundryPrefs          Json?
   /// Konta się nie usuwa, tylko wyłącza — wpisy w dzienniku muszą zostać.
   active                Boolean  @default(true)
   createdAt             DateTime @default(now())

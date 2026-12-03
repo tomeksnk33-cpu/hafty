@@ -40,6 +40,7 @@ async function loadCatalog() {
     const d = await api("katalog");
     local.catalog = { clients: d.clients, items: d.items, lines: d.lines || [] };
     local.settings = d.settings || {}; applySettings();
+    if (d.user && d.user.prefs) applyPrefs(d.user.prefs, "z konta");
     if (d.user) { local.worker = d.user.name; local.isAdmin = !!d.user.isAdmin; local.canManage = !!(d.user.canManage ?? d.user.isAdmin); local.canDrive = !!(d.user.canDrive ?? d.user.isAdmin); local.canStock = d.user.canStock !== false; showAdmin(true); }
     save(); ui(); renderDrive(); renderLines();
     $("#cSync").textContent = "Baza wspólna dla wszystkich pracowników. Zsynchronizowano " + new Date().toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" }) + ".";
@@ -624,7 +625,7 @@ document.addEventListener("keydown", e => {
   if (pttAssigning) {
     if (e.key === "Escape") { pttAssigning = false; renderPttSettings(); return; }
     e.preventDefault(); e.stopPropagation();
-    local.pttKey = { code: e.code || "", key: e.key || "" }; pttAssigning = false; save(); renderPttSettings(); ui();
+    local.pttKey = { code: e.code || "", key: e.key || "" }; pttAssigning = false; savePrefs(); renderPttSettings(); ui();
     return;
   }
   if (!isPttKey(e) || !voiceVisible()) return;
@@ -649,9 +650,9 @@ function renderPttSettings() {
   $("#pttClear").hidden = !local.pttKey;
   $("#pttWarn").hidden = !(local.pttKey && local.pttKey.key && local.pttKey.key.length === 1);
 }
-$("#sPtt").onchange = e => { local.ptt = e.target.checked; if (local.ptt && running) stop(); if (!local.ptt) pttUp(); save(); renderPttSettings(); ui(); };
+$("#sPtt").onchange = e => { local.ptt = e.target.checked; if (local.ptt && running) stop(); if (!local.ptt) pttUp(); savePrefs(); renderPttSettings(); ui(); };
 $("#pttAssign").onclick = () => { pttAssigning = !pttAssigning; renderPttSettings(); };
-$("#pttClear").onclick = () => { local.pttKey = null; save(); renderPttSettings(); ui(); };
+$("#pttClear").onclick = () => { local.pttKey = null; savePrefs(); renderPttSettings(); ui(); };
 renderPttSettings();
 $("#typedGo").onclick = () => { const v = $("#typed").value.trim(); if (v) { $("#typed").value = ""; handle(v); } };
 $("#typed").onkeydown = e => { if (e.key === "Enter") $("#typedGo").click(); };
@@ -780,7 +781,7 @@ $("#cAdd").onclick = () => addFrom("c"); $("#aAdd").onclick = () => addFrom("a")
 
 // settings
 $("#sRepeat").checked = local.repeat !== false;
-$("#sRepeat").onchange = e => { local.repeat = e.target.checked; save(); };
+$("#sRepeat").onchange = e => { local.repeat = e.target.checked; savePrefs(); };
 
 // ---------- grafik klientów (administrator) ----------
 // Zwykły pracownik tylko zapisuje trasę. Kierownik pralni dodatkowo prowadzi klientów,
@@ -1464,16 +1465,55 @@ async function loadPrinters() {
     info.innerHTML = "Program pomocniczy nie odpowiada. Zainstaluj nową wersję ze strony <a href='/kiosk'>/kiosk</a>.";
   }
 }
-$("#lbPrinter").onchange = e => { local.labelPrinter = e.target.value || ""; save(); };
+$("#lbPrinter").onchange = e => { local.labelPrinter = e.target.value || ""; savePrefs(); };
 $("#lbRefresh").onclick = loadPrinters;
 if (local.labelPrinter) $("#lbPrinter").innerHTML = `<option value=''>— okno drukowania Chrome —</option><option selected>${esc(local.labelPrinter)}</option>`;
 $("#stLabels").onclick = () => printLabels(false);
 $("#lbTest").onclick = printTestLabel;
 $("#commitCancel").onclick = () => { cancelCommit(); };
 $("#sAutoSave").checked = autoSave();
-$("#sAutoSave").onchange = e => { local.autoSave = e.target.checked; save(); };
+$("#sAutoSave").onchange = e => { local.autoSave = e.target.checked; savePrefs(); };
 $("#sAutoLabel").checked = autoLabel();
-$("#sAutoLabel").onchange = e => { local.autoLabel = e.target.checked; save(); };
+$("#sAutoLabel").onchange = e => { local.autoLabel = e.target.checked; savePrefs(); };
+
+// ---------- ustawienia stanowiska: przeglądarka + konto (baza) + program pomocniczy ----------
+// Chrome na stanowisku może czyścić dane strony przy zamknięciu. Dlatego ustawienia pedału
+// i drukarki zapisujemy w trzech miejscach, a przy starcie bierzemy najnowsze (pole `at`).
+const PREF_KEYS = ["ptt", "pttKey", "autoSave", "autoLabel", "repeat", "labelPrinter"];
+const isDesktop = !/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent); // telefony nie pytają programu na 127.0.0.1
+function prefsOf() { const p = { at: local.prefsAt || 0 }; for (const k of PREF_KEYS) if (local[k] !== undefined) p[k] = local[k]; return p; }
+function savePrefs() {
+  local.prefsAt = Date.now(); save();
+  const p = prefsOf();
+  api("preferencje", { method: "PUT", body: p }).catch(() => {});
+  if (isDesktop) fetch(HELPER + "/ustawienia", { method: "POST", mode: "cors", headers: { "Content-Type": "application/json" }, body: asciiJson(p) }).catch(() => {});
+}
+function applyPrefs(p, from) {
+  if (!p || typeof p !== "object" || !(p.at > (local.prefsAt || 0))) return false;
+  for (const k of PREF_KEYS) if (k in p) local[k] = p[k];
+  local.prefsAt = p.at; save();
+  $("#sRepeat").checked = local.repeat !== false;
+  $("#sAutoSave").checked = autoSave(); $("#sAutoLabel").checked = autoLabel();
+  if (local.labelPrinter) $("#lbPrinter").innerHTML = `<option value=''>— okno drukowania Chrome —</option><option selected>${esc(local.labelPrinter)}</option>`;
+  renderPttSettings(); ui();
+  log("Przywrócono ustawienia pedału i drukarki (" + from + ")", "ok");
+  return true;
+}
+async function loadHelperPrefs() {
+  if (!isDesktop) return;
+  try {
+    const ctrl = new AbortController(); const tm = setTimeout(() => ctrl.abort(), 3000);
+    const r = await fetch(HELPER + "/ustawienia", { mode: "cors", signal: ctrl.signal });
+    clearTimeout(tm);
+    if (!r.ok) return;
+    const p = await r.json();
+    // program działa, więc to stanowisko: przywróć też przycisk ⏻ (jeśli Chrome wyczyścił dane)
+    try { if (localStorage.getItem("gtm-kiosk") !== "1") { localStorage.setItem("gtm-kiosk", "1"); const sc = document.createElement("script"); sc.src = "/kiosk/wylacz.js"; document.body.append(sc); } } catch (e) {}
+    if (!applyPrefs(p, "z tego komputera") && (local.prefsAt || 0) > (p.at || 0)) {
+      fetch(HELPER + "/ustawienia", { method: "POST", mode: "cors", headers: { "Content-Type": "application/json" }, body: asciiJson(prefsOf()) }).catch(() => {});
+    }
+  } catch (e) {}
+}
 
 // ---------- trasa kierowcy ----------
 // 1. trasa (np. „Sanok”) -> 2. klienci tej trasy: pranie w magazynie i zgłoszenia „do odebrania”
@@ -1692,5 +1732,6 @@ $("#logout").onclick = async () => {
 window.addEventListener("online", () => flushPending(false));
 renderList("c"); renderList("a"); ui();
 renderDrive(); renderLines(); applySettings();
+loadHelperPrefs();
 loadCatalog().then(ok => { if (ok) flushPending(false); loadHistory(); loadPickups(); loadStock(); });
 window.__pralnia = { handle, parseItems, findClient, local };
