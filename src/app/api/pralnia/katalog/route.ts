@@ -49,6 +49,8 @@ const entrySchema = z.object({
     .optional(),
   /** Tylko klient: stała trasa kierowcy (null = bez trasy). */
   lineId: z.string().min(1).nullable().optional(),
+  /** Tylko klient: pościel z podziałem na poszwy duże i małe. */
+  splitCovers: z.boolean().optional(),
 });
 
 const unitOut = (unit: LaundryUnit) =>
@@ -90,6 +92,7 @@ export async function GET() {
       phones: true,
       email: true,
       lineId: true,
+      splitCovers: true,
     },
   });
   const lines = await prisma.laundryLine.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } });
@@ -107,13 +110,14 @@ export async function GET() {
     settings,
     clients: rows
       .filter((r) => r.kind === LaundryCatalogKind.CLIENT)
-      .map(({ id, name, aliases, phones, email, lineId, ...loc }) => ({
+      .map(({ id, name, aliases, phones, email, lineId, splitCovers, ...loc }) => ({
         id,
         name,
         aliases,
         phones,
         email,
         lineId,
+        splitCovers,
         location: locationOut(loc),
         visits: usage.visits(name),
         items: usage.clientItems({ id, name }, items),
@@ -139,7 +143,7 @@ export async function POST(request: Request) {
   const parsed = createSchema.safeParse(await readJson(request));
   if (!parsed.success) return invalid(parsed.error);
 
-  const { kind, name, aliases, billKg, phones, email, lineId } = parsed.data;
+  const { kind, name, aliases, billKg, phones, email, lineId, splitCovers } = parsed.data;
   // przypisanie klienta do trasy kierowcy zmienia trasę — tylko administrator
   if (kind === "clients" && lineId && !user.isAdmin) return adminOnly("Przypisać klienta do trasy");
   const entry = await prisma.laundryCatalogEntry.create({
@@ -153,6 +157,7 @@ export async function POST(request: Request) {
       phones: kind === "clients" ? phones ?? [] : [],
       email: kind === "clients" ? email ?? null : null,
       lineId: kind === "clients" ? lineId ?? null : null,
+      splitCovers: kind === "clients" ? splitCovers ?? false : false,
     },
     select: { id: true, name: true, aliases: true, unit: true, billKg: true },
   });
@@ -167,7 +172,7 @@ export async function PUT(request: Request) {
   const parsed = updateSchema.safeParse(await readJson(request));
   if (!parsed.success) return invalid(parsed.error);
 
-  const { id, name, aliases, billKg, phones, email, lineId } = parsed.data;
+  const { id, name, aliases, billKg, phones, email, lineId, splitCovers } = parsed.data;
   const before = await prisma.laundryCatalogEntry.findUnique({
     where: { id },
     select: { kind: true, name: true, lineId: true },
@@ -189,6 +194,7 @@ export async function PUT(request: Request) {
         ...(phones ? { phones } : {}),
         ...(email !== undefined && before.kind === LaundryCatalogKind.CLIENT ? { email } : {}),
         ...(lineId !== undefined && before.kind === LaundryCatalogKind.CLIENT ? { lineId } : {}),
+        ...(splitCovers !== undefined && before.kind === LaundryCatalogKind.CLIENT ? { splitCovers } : {}),
       },
     });
     // stan magazynu jest zapisany po nazwach — po zmianie nazwy przenosimy go razem z nią

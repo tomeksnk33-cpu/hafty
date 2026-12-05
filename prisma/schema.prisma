@@ -318,6 +318,8 @@ model LaundryCatalogEntry {
   email            String?
   /// Tylko dla klienta: trasa kierowcy, na której leży klient.
   lineId           String?
+  /// Tylko dla klienta: przy pościeli podaje się poszwy duże i małe (sztuki = ich suma).
+  splitCovers      Boolean            @default(false)
   createdAt        DateTime           @default(now())
   updatedAt        DateTime           @updatedAt
 
@@ -369,6 +371,9 @@ model LaundryStockMove {
   quantity   Float
   /// Waga ze znakiem, tylko dla SZT_KG.
   weightKg   Float?
+  /// Pościel u klientów z podziałem: poszwy duże i małe (ze znakiem, suma = quantity).
+  coversBig   Int?
+  coversSmall Int?
   workerName String
   userId     String?
   /// Partia przyjęcia nadana przez urządzenie (ponowne wysłanie nie dubluje).

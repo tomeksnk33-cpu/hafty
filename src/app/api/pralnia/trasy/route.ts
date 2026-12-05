@@ -34,6 +34,9 @@ const routeSchema = z.object({
         unit: z.enum(["szt", "kg", "szt_kg"]).optional(),
         /** Waga dla asortymentu liczonego w sztukach i kilogramach. */
         kg: z.number().finite().nonnegative().max(100_000).optional(),
+        /** Pościel z podziałem: poszwy duże i małe zabrane z magazynu. */
+        big: z.number().int().nonnegative().max(100_000).optional(),
+        small: z.number().int().nonnegative().max(100_000).optional(),
       }),
     )
     .max(2000)
@@ -136,6 +139,7 @@ export async function POST(request: Request) {
         // kilogramy z dokładnością do 0,01, sztuki w całości
         quantity: kgOnly ? Math.round(line.qty * 100) / 100 : Math.round(line.qty),
         weightKg: unit === LaundryUnit.SZT_KG ? Math.round((line.kg ?? 0) * 100) / 100 : null,
+        covers: line.big !== undefined && line.small !== undefined ? { big: line.big, small: line.small } : null,
       };
     });
 
@@ -148,7 +152,7 @@ export async function POST(request: Request) {
           lineName: lineName || null,
           device: describeDevice(request.headers.get("user-agent"), device),
           finishedAt: date ? new Date(date) : new Date(),
-          entries: { create: entries },
+          entries: { create: entries.map(({ covers: _covers, ...e }) => e) },
           // zawiezione pranie schodzi z magazynu (usunięcie trasy je przywraca)
           stockMoves: {
             create: entries.map((e) => ({
@@ -158,6 +162,8 @@ export async function POST(request: Request) {
               unit: e.unit,
               quantity: -e.quantity,
               weightKg: e.weightKg === null ? null : -e.weightKg,
+              coversBig: e.covers ? -e.covers.big : null,
+              coversSmall: e.covers ? -e.covers.small : null,
               workerName: user.name,
               userId: user.id,
             })),

@@ -20,6 +20,9 @@ const lineSchema = z.object({
   qty: z.number().finite().positive().max(100_000),
   unit: z.enum(["szt", "kg", "szt_kg"]).optional(),
   kg: z.number().finite().nonnegative().max(100_000).optional(),
+  /** Pościel z podziałem: poszwy duże i małe (qty = ich suma). */
+  big: z.number().int().nonnegative().max(100_000).optional(),
+  small: z.number().int().nonnegative().max(100_000).optional(),
 });
 
 const batchSchema = z.object({
@@ -119,6 +122,8 @@ export async function POST(request: Request) {
         unit,
         quantity: unit === LaundryUnit.KG ? r2(e.qty) : Math.round(e.qty),
         weightKg: unit === LaundryUnit.SZT_KG ? r2(e.kg ?? 0) : null,
+        coversBig: e.big !== undefined && e.small !== undefined ? e.big : null,
+        coversSmall: e.big !== undefined && e.small !== undefined ? e.small : null,
         workerName: user.name,
         userId: user.id,
         batchId: id,
