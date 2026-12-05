@@ -74,13 +74,16 @@ td.n{text-align:right;width:70px}
   .rpT tr.rpFirst td{border-top:1.5px solid #000}
   .rpT .n{text-align:right;white-space:nowrap}
   .rpT .chk{width:24px;text-align:center}
+  .rpT .pk{font-weight:700}
   .rpT tfoot td{font-weight:700;border-top:2px solid #000;border-bottom:0}
   .rpSign{display:flex;justify-content:space-between;margin-top:28px}
   body.printing #printArea.lb{font-size:8pt}
   .lbl{width:57mm;height:32mm;box-sizing:border-box;padding:3mm 3mm;overflow:hidden;display:flex;flex-direction:column;justify-content:center;gap:.6mm;page-break-after:always;break-after:page;font-family:Arial,Helvetica,sans-serif;color:#000}
   .lbl:last-child{page-break-after:auto;break-after:auto}
-  .lbTop{flex:none;display:flex;justify-content:space-between;gap:2mm;font-size:7.5pt;font-weight:700;text-transform:uppercase;border-bottom:.4mm solid #000;padding-bottom:.4mm;white-space:nowrap;overflow:hidden}
-  .lbClient{font-weight:800;line-height:1.05;overflow:hidden;max-height:11mm;flex:none}
+  .lbTop{flex:none;display:flex;justify-content:space-between;align-items:baseline;gap:2mm;font-size:7.5pt;font-weight:700;text-transform:uppercase;border-bottom:.4mm solid #000;padding-bottom:.4mm;white-space:nowrap;overflow:hidden}
+  .lbNo{font-size:15pt;font-weight:800;line-height:1}
+  .lbLine{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+  .lbClient{font-weight:800;line-height:1.05;overflow:hidden;max-height:10mm;flex:none}
   .lbItems{line-height:1.15;overflow:hidden;max-height:8mm;flex:none}
 }
 #pttBadge{position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:50;padding:12px 28px;border-radius:999px;background:#666;color:#fff;font-size:clamp(20px,2vw,30px);font-weight:700;box-shadow:0 6px 24px rgba(0,0,0,.3);pointer-events:none}
@@ -113,7 +116,12 @@ main:has(#klienci.on){max-width:1500px}
 }
 .scroll{overflow-x:auto}
 .monthsum{margin-top:16px;padding-top:12px;border-top:1px solid var(--line)}
-dialog#gDialog{border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--ink);padding:16px;width:min(640px,calc(100vw - 24px));max-height:calc(100vh - 48px);overflow:auto}
+#stList table{width:100%;border-collapse:collapse}
+#stList td{padding:6px 8px;vertical-align:top}
+#stList td.n{white-space:nowrap}
+#stList .stSum td{border-top:1px solid var(--line)}
+#stList th{text-align:left;padding-top:12px}
+dialog#gDialog,dialog#stDialog{border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--ink);padding:16px;width:min(760px,calc(100vw - 24px));max-height:calc(100vh - 48px);overflow:auto}
 .geo{text-align:center;margin:6px 0 2px}
 .geo .small{display:block;margin-top:4px}
 .geo a,.list a{color:var(--accent)}
@@ -201,7 +209,7 @@ dialog#qDialog::backdrop{background:rgba(0,0,0,.5)}
 .pad button:active{background:var(--line)}
 .qBtns{display:grid;grid-template-columns:1fr 2fr;gap:10px;margin-top:6px}
 .qBtns .btn{font-size:clamp(18px,1.4vw,24px);padding:clamp(14px,1.2vw,20px);border-radius:14px;font-weight:700}
-dialog#gDialog::backdrop{background:rgba(0,0,0,.45)}
+dialog#gDialog::backdrop,dialog#stDialog::backdrop{background:rgba(0,0,0,.45)}
 .logout{font:inherit;font-size:14px;font-weight:600;color:inherit;background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.55);border-radius:8px;padding:6px 12px;cursor:pointer}
 .logout:hover{background:rgba(255,255,255,.28)}
 dialog#askDlg{border:0;border-radius:20px;background:var(--card);color:var(--ink);padding:clamp(20px,2.5vw,40px);width:min(720px,calc(100vw - 24px))}
@@ -263,12 +271,12 @@ dialog#askDlg::backdrop{background:rgba(0,0,0,.5)}
       <input id="typed" placeholder="Albo wpisz to, co byś powiedział…" style="flex:1">
       <button class="btn" id="typedGo">Wyślij</button>
     </div>
-    <p class="small" style="margin:8px 0 0">Komendy: <b>„następny klient”</b>, <b>„cofnij”</b>, <b>„zapisz”</b> (zapisuje na magazyn), <b>„drukuj raport”</b> (strona dla każdej trasy), <b>„drukuj etykiety”</b> (etykieta dla każdego klienta). Wszystko naraz: <b>„Hotel Pod Lipami, 8 kilo, 20 sztuk”</b> albo „Hotel Pod Lipami, ręczniki 20 sztuk 8 kilo” (nazwę asortymentu można pominąć, gdy klient ma tylko jedną pozycję). Przykład: „prześcieradła 20”, „ręczniki 15, poszewki 30”, „pościel 12,5 kilo”, „ręczniki 20 sztuk 8 kilo”.</p>
+    <p class="small" style="margin:8px 0 0">Komendy: <b>„następny klient”</b>, <b>„cofnij”</b>, <b>„zapisz”</b> (zapisuje na magazyn), <b>„drukuj raport”</b> (strona dla każdej trasy), <b>„drukuj etykiety”</b> (etykieta dla każdej paczki w magazynie). Wszystko naraz: <b>„Hotel Pod Lipami, 8 kilo, 20 sztuk”</b> albo „Hotel Pod Lipami, ręczniki 20 sztuk 8 kilo” (nazwę asortymentu można pominąć, gdy klient ma tylko jedną pozycję). Przykład: „prześcieradła 20”, „ręczniki 15, poszewki 30”, „pościel 12,5 kilo”, „ręczniki 20 sztuk 8 kilo”.</p>
     </div>
     <div class="log" id="log"></div>
   </div>
   <!-- zgłoszenia odbioru prania: SMS od klienta albo dodane ręcznie -->
-  <div class="card pickups" id="pickups">
+  <div class="card pickups" id="pickups" hidden>
     <div class="row" style="justify-content:space-between">
       <h2 class="tStep" style="margin:0">📞 Do odebrania <span id="pkCount"></span></h2>
       <button class="btn tBack" id="pkAddOpen">+ Dodaj zgłoszenie</button>
@@ -289,8 +297,8 @@ dialog#askDlg::backdrop{background:rgba(0,0,0,.5)}
     </div>
   </div>
   <div class="card" id="stockCard">
-    <div class="row" style="justify-content:space-between"><h2 style="margin:0">📦 Stan magazynu <span id="stCount"></span></h2><span class="row" style="gap:6px"><button class="btn" id="stPrint">🖨 Drukuj raport</button><button class="btn" id="stLabels">🏷 Etykiety</button><button class="btn" id="stRefresh">Odśwież</button></span></div>
-    <div id="stList" class="scroll" style="margin-top:8px"></div>
+    <div class="row" style="justify-content:space-between"><h2 style="margin:0">📦 Magazyn <span id="stCount"></span></h2></div>
+    <div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap"><button class="btn pri" id="stOpen">📦 Stan magazynu</button><button class="btn" id="stPrint">🖨 Drukuj raport</button><button class="btn" id="stLabels">🏷 Etykiety</button></div>
     <details id="stRecentBox"><summary class="small">Ostatnio przyjęte na magazyn</summary><div id="stRecent" class="scroll"></div></details>
   </div>
   </aside>
@@ -445,6 +453,13 @@ dialog#askDlg::backdrop{background:rgba(0,0,0,.5)}
   <input id="askInput" autocomplete="off">
   <div class="bigBtns"><button type="button" id="askCancel">Anuluj</button><button type="button" class="pri" id="askOk" data-ok>OK</button></div>
 </dialog>
+<dialog id="stDialog" aria-labelledby="stTitle">
+  <div class="row" style="justify-content:space-between;align-items:flex-start;flex-wrap:nowrap">
+    <h2 id="stTitle" style="margin:0">📦 Stan magazynu</h2>
+    <span class="row" style="gap:6px;flex-wrap:nowrap"><button class="btn" id="stRefresh">Odśwież</button><button class="btn" id="stClose" aria-label="Zamknij">✕</button></span>
+  </div>
+  <div id="stList" class="scroll" style="margin-top:10px"></div>
+</dialog>
 <dialog id="gDialog" aria-labelledby="gDayTitle">
   <div class="row" style="justify-content:space-between;align-items:flex-start;flex-wrap:nowrap">
     <h2 id="gDayTitle" style="margin:0"></h2>
@@ -468,6 +483,11 @@ dialog#askDlg::backdrop{background:rgba(0,0,0,.5)}
     <label><input type="checkbox" id="aHideVoice" style="width:auto"> Ukryj głosowe wpisywanie (zostaje tylko ekran dotykowy)</label>
     <label><input type="checkbox" id="aHideDate" style="width:auto"> Ukryj wybór daty trasy (trasa zapisuje się z dzisiejszą datą)</label>
     <p class="small" id="aSaved" style="margin:6px 0 0"></p>
+  </div>
+  <div class="card">
+    <h2>Magazyn</h2>
+    <label><input type="checkbox" id="sShowPickups" style="width:auto"> Pokaż zgłoszenia „Do odebrania” w zakładce Magazyn</label>
+    <p class="small" style="margin:6px 0 0">Ustawienie zapamiętuje ten komputer. Zgłoszenia i tak trafiają na raport A4.</p>
   </div>
   <div class="card">
     <h2>Drukarka etykiet</h2>

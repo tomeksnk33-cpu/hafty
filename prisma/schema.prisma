@@ -374,6 +374,8 @@ model LaundryStockMove {
   /// Pościel u klientów z podziałem: poszwy duże i małe (ze znakiem, suma = quantity).
   coversBig   Int?
   coversSmall Int?
+  /// Numer paczki (tylko przyjęcie wypranego prania): drukowany na etykiecie i w raporcie.
+  packageNo  Int?             @unique
   workerName String
   userId     String?
   /// Partia przyjęcia nadana przez urządzenie (ponowne wysłanie nie dubluje).
