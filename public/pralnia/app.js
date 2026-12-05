@@ -134,7 +134,8 @@ function wordsToDigits(t) {
 function parseItems(text) {
   // "12,5" / "12.5" -> "12 przecinek 5", żeby przecinek przetrwał norm()
   const marked = String(text).replace(/(\d)\s*[,.]\s*(\d)/g, "$1 przecinek $2");
-  const t = wordsToDigits(norm(marked))
+  const cv = currentClient && currentClient.splitCovers ? takeCovers(wordsToDigits(norm(marked))) : null;
+  const t = (cv ? cv.text : wordsToDigits(norm(marked)))
     .replace(/\b(\d+) przecinek (\d+)\b/g, "$1.$2")
     .replace(/\b(\d+(?:\.\d+)?) i pol\b/g, (m, a) => String(+a + 0.5))
     .replace(/\bpoltora\b/g, "1.5").replace(/\bpol\b/g, "0.5")
@@ -174,7 +175,7 @@ function parseItems(text) {
     pending = [];
   }
   finish();
-  return { res, unknown };
+  return { res, unknown, covers: cv && (cv.big != null || cv.small != null) ? { big: cv.big, small: cv.small } : null };
 }
 
 // ---------- speech ----------
@@ -233,7 +234,8 @@ function ui() {
   $("#mic").classList.toggle("pulse", running);
   $("#pttBadge").hidden = true;
   }
-  $("#state").innerHTML = commitPending ? "Zapisuję za chwilę: <b>" + esc(commitPending.entries.map(e => e.client + " – " + e.item + " " + fmtEntry(e)).join("; ")) + "</b><br>Powiedz <b>„nie”</b>, <b>„wróć”</b> albo <b>„popraw”</b>, żeby nie zapisywać."
+  $("#state").innerHTML = coverAsk ? "Pościel " + esc(fmtNum(coverAsk.kg)) + " kg dla <b>" + esc(coverAsk.client.name) + "</b>: " + (coverAsk.big == null ? "ile poszew <b>dużych</b>?" : "duże " + coverAsk.big + ", ile poszew <b>małych</b>?") + " (albo „duże 10 małe 5”)"
+    : commitPending ? "Zapisuję za chwilę: <b>" + esc(commitPending.entries.map(e => e.client + " – " + e.item + " " + fmtEntry(e)).join("; ")) + "</b><br>Powiedz <b>„nie”</b>, <b>„wróć”</b> albo <b>„popraw”</b>, żeby nie zapisywać."
     : mode === "client" ? "Czekam na <b>nazwę klienta</b>" : "Klient: podaj <b>asortyment i ilość</b>";
   $("#commitCancel").hidden = !commitPending;
   $("#current").textContent = currentClient ? currentClient.name : "";
@@ -247,6 +249,7 @@ async function handle(alts) {
   const text = alts[0]; const t = norm(text);
   if (!t) return;
   $("#heard").textContent = "„" + text + "”";
+  if (coverAsk) { await answerCovers(t); return; }
   if (commitPending) {
     if (/^(nie|wroc|popraw|cofnij|anuluj|zle|stop|poprawka)\b/.test(t)) { cancelCommit(); await say("Nie zapisano. Powtórz"); return; }
     await commitNow(); // nowe dane: poprzedni wpis zapisuje się od razu
@@ -304,6 +307,17 @@ async function addParsed(parsed, prefix) {
   const said = [], fresh = [];
   if (!local.routeId && !autoSave()) local.routeId = newId();
   for (const { item, qtys } of parsed.res) {
+    if (splitFor(currentClient, item)) {
+      // pościel u klienta z podziałem: kilogramy + poszwy duże i małe (sztuki = suma)
+      const kg = (qtys.find(q => q.unit === "kg") || qtys.find(q => !q.unit) || {}).n;
+      if (!kg) { log(item.name + ": podaj kilogramy", "warn"); said.push(item.name + ", podaj kilogramy"); continue; }
+      const cv = parsed.covers || {};
+      if (cv.big != null && cv.small != null) { const entry = coverEntry(currentClient, item, kg, cv.big, cv.small); if (entry) { (autoSave() ? fresh : local.route).push(entry); log(currentClient.name + ": " + item.name + " × " + fmtEntry(entry), "ok"); said.push(item.name + " " + sayEntry(entry)); } continue; }
+      coverAsk = { client: currentClient, item, kg: r2(kg), big: cv.big ?? null };
+      log(currentClient.name + ": " + item.name + " " + fmtNum(r2(kg)) + " kg – " + (coverAsk.big == null ? "ile poszew dużych?" : "ile poszew małych?"), "warn");
+      said.push(item.name + " " + fmtNum(r2(kg)) + " kilogramów. " + (coverAsk.big == null ? "Ile poszew dużych?" : "Ile poszew małych?"));
+      continue;
+    }
     const e = resolveQty(item, qtys);
     if (e.missing) { log(item.name + ": " + e.missing, "warn"); said.push(item.name + ", " + e.missing); continue; }
     const entry = { client: currentClient.name, item: item.name, ...e, t: Date.now() };
@@ -312,11 +326,54 @@ async function addParsed(parsed, prefix) {
   }
   for (const u of parsed.unknown) log("Nieznany asortyment: „" + u + "”", "bad");
   save(); ui();
-  let speech = local.repeat ? said.join(", ") : "OK";
-  if (prefix && local.repeat) speech = prefix + ", " + speech;
+  let speech = local.repeat || coverAsk ? said.join(", ") : "OK";
+  if (prefix && (local.repeat || coverAsk)) speech = prefix + ", " + speech;
   if (parsed.unknown.length) speech += ". Brak asortymentu: " + parsed.unknown.join(", ");
   if (fresh.length) { commitPending = { entries: fresh, timer: null }; ui(); }
   await say(speech);
+  armCommit();
+}
+
+// ---------- pościel z podziałem na poszwy duże i małe ----------
+// Klient zaznaczony w Klientach („pościel: poszwy duże i małe”): przy pościeli podaje się kilogramy,
+// a aplikacja dopytuje o poszwy duże i małe. Sztuki = suma poszew; na etykiecie osobno duże i małe.
+let coverAsk = null; // { client, item, kg, big }
+const isPosciel = it => /^posciel/.test(norm(it && it.name || ""));
+const splitFor = (c, it) => !!(c && c.splitCovers && isPosciel(it) && unitOfItem(it) === "szt_kg");
+function coverEntry(c, item, kg, big, small) {
+  big = Math.round(big); small = Math.round(small);
+  if (big + small <= 0) return null;
+  return { client: c.name, item: item.name, unit: "szt_kg", qty: big + small, kg: r2(kg), big, small, t: Date.now() };
+}
+// „duże 10 małe 5”, „10 dużych i 5 małych”, „poszwy duże 10” -> { big, small, text bez tych słów }
+function takeCovers(t) {
+  let big = null, small = null;
+  const grab = (re, set) => { t = t.replace(re, (m, a, b) => { set(+(/^\d/.test(a) ? a : b)); return " "; }); };
+  grab(/\b(?:poszw\w*\s+)?(duz\w*)\s+(?:poszw\w*\s+)?(\d+)\b/, n => big = n);
+  grab(/\b(\d+)\s+(?:poszw\w*\s+)?(duz\w*)\b/, n => big = big ?? n);
+  grab(/\b(?:poszw\w*\s+)?(mal\w*)\s+(?:poszw\w*\s+)?(\d+)\b/, n => small = n);
+  grab(/\b(\d+)\s+(?:poszw\w*\s+)?(mal\w*)\b/, n => small = small ?? n);
+  t = t.replace(/\bposzw\w*\b/g, " ").replace(/\s+/g, " ").trim();
+  return { text: t, big, small };
+}
+async function answerCovers(t) {
+  const a = coverAsk;
+  if (/^(nie|wroc|popraw|cofnij|anuluj|stop)\b/.test(t)) { coverAsk = null; ui(); log("Anulowano pościel", "warn"); await say("Anulowano. Powtórz"); return; }
+  const cv = takeCovers(wordsToDigits(t));
+  const nums = (cv.text.match(/\b\d+\b/g) || []).map(Number);
+  if (a.big == null) a.big = cv.big ?? (nums.length ? nums.shift() : null);
+  const small = cv.small ?? (nums.length ? nums.shift() : null);
+  if (a.big == null) { await say("Podaj liczbę poszew dużych"); return; }
+  if (small == null) { ui(); await say("Ile poszew małych?"); return; }
+  coverAsk = null;
+  const entry = coverEntry(a.client, a.item, a.kg, a.big, small);
+  if (!entry) { ui(); await say("Nie ma poszew. Powtórz"); return; }
+  if (commitPending) await commitNow();
+  if (autoSave()) commitPending = { entries: [entry], timer: null };
+  else { if (!local.routeId) local.routeId = newId(); local.route.push(entry); }
+  save(); ui();
+  log(entry.client + ": " + entry.item + " × " + fmtEntry(entry), "ok");
+  await say(local.repeat ? entry.item + " " + sayEntry(entry) : "OK");
   armCommit();
 }
 
@@ -325,13 +382,13 @@ async function addParsed(parsed, prefix) {
 // Jeśli nic takiego nie padnie, wpis idzie od razu do bazy (magazyn) i drukuje się etykieta.
 // Bez internetu wpis czeka na urządzeniu i wyśle się sam (jak dotąd).
 let commitPending = null; // { entries, timer }
-const COMMIT_MS = 4000;
+const commitMs = () => Math.min(60, Math.max(1, Number(local.commitSec) || 4)) * 1000;
 const autoSave = () => local.autoSave !== false;
 const autoLabel = () => local.autoLabel !== false;
 function armCommit() {
   if (!commitPending) return;
   clearTimeout(commitPending.timer);
-  commitPending.timer = setTimeout(() => commitNow(), COMMIT_MS);
+  commitPending.timer = setTimeout(() => commitNow(), commitMs());
 }
 function holdCommit() { if (commitPending) clearTimeout(commitPending.timer); } // pedał wciśnięty: czekamy, co powie
 function cancelCommit() {
@@ -356,8 +413,11 @@ async function commitNow() {
 const unitOfItem = it => (it && (it.unit === "kg" || it.unit === "szt_kg")) ? it.unit : "szt";
 const fmtNum = q => Number(q).toLocaleString("pl-PL", { maximumFractionDigits: 2 });
 const fmtQty = (q, unit) => fmtNum(q) + (unit === "kg" ? " kg" : " szt.");
-const fmtEntry = v => v.unit === "szt_kg" ? fmtQty(v.qty, "szt") + " · " + fmtQty(v.kg, "kg") : fmtQty(v.qty, v.unit);
-const sayEntry = v => v.unit === "szt_kg" ? fmtNum(v.qty) + " sztuk, " + fmtNum(v.kg) + " kilogramów" : fmtNum(v.qty) + (v.unit === "kg" ? " kilogramów" : "");
+const hasCovers = v => v.big != null && v.small != null;
+const fmtEntry = v => hasCovers(v) ? fmtQty(v.kg, "kg") + " · poszwy duże " + fmtNum(v.big) + ", małe " + fmtNum(v.small) + " (" + fmtQty(v.qty, "szt") + ")"
+  : v.unit === "szt_kg" ? fmtQty(v.qty, "szt") + " · " + fmtQty(v.kg, "kg") : fmtQty(v.qty, v.unit);
+const sayEntry = v => hasCovers(v) ? fmtNum(v.kg) + " kilogramów, poszwy duże " + fmtNum(v.big) + ", małe " + fmtNum(v.small)
+  : v.unit === "szt_kg" ? fmtNum(v.qty) + " sztuk, " + fmtNum(v.kg) + " kilogramów" : fmtNum(v.qty) + (v.unit === "kg" ? " kilogramów" : "");
 const r2 = x => Math.round(x * 100) / 100;
 // liczby z wypowiedzi -> wpis; sztuki w całości, kilogramy z dokładnością do 0,01
 function resolveQty(item, qtys) {
@@ -472,7 +532,7 @@ async function deviceHints() {
     return { model: v.model || undefined, platform: v.platform || undefined, platformVersion: v.platformVersion || undefined };
   } catch (e) { return undefined; }
 }
-const plain = list => list.map(({ client, item, qty, unit, kg }) => ({ client, item, qty, unit: unit || "szt", ...(unit === "szt_kg" ? { kg } : {}) }));
+const plain = list => list.map(({ client, item, qty, unit, kg, big, small }) => ({ client, item, qty, unit: unit || "szt", ...(unit === "szt_kg" ? { kg } : {}), ...(big != null && small != null ? { big, small } : {}) }));
 // zapis wypranego prania na magazyn
 async function finishRoute(spoken) {
   if (!local.route.length) { if (spoken) await say("Lista jest pusta"); else bigAsk("Lista jest pusta.", { no: null }); return; }
@@ -736,15 +796,18 @@ function renderList(kind) {
       ? `<label class='row small' style='gap:6px;cursor:pointer'><input type='checkbox' data-u style='width:20px;height:20px' ${x.billKg ? "checked" : ""}> rozliczany w kg</label>`
       : `<span class='small'>rozliczany w ${x.billKg ? "kg" : "sztukach"}</span>`) : "";
     const canEdit = kind === "c" || local.isAdmin;
+    const covers = kind === "c" ? `<label class='row small' style='gap:6px;cursor:pointer' title='Przy pościeli pytaj o poszwy duże i małe'><input type='checkbox' data-cv style='width:20px;height:20px' ${x.splitCovers ? "checked" : ""}> pościel: poszwy duże/małe</label>` : "";
     const geo = kind === "c" ? `<br><span class='small'>📞 ${x.phones?.length ? x.phones.map(fmtPhone).map(esc).join(", ") : "brak telefonu"}</span><br><span class='small'>✉️ ${x.email ? esc(x.email) : "brak e-maila"}</span><br><span class='small'>${x.location ? locText(x.location) : "📍 brak lokalizacji"}</span>` : "";
     const geoBtns = kind === "c" ? `<select data-line title='Trasa kierowcy' ${local.isAdmin ? "" : "disabled"}>${lineOptions(x.lineId)}</select>` + (local.isAdmin ? `<button class='btn' data-p>Cennik</button>` : "") + geoButton(x.id, !!x.location) + (x.location ? "<button class='btn del' data-gx>Usuń lokalizację</button>" : "") : "";
-    li.innerHTML = `<span><b>${esc(x.name)}</b>${geo}</span><span class='row' style='justify-content:flex-end'>${geoBtns}${bill}${canEdit ? "<button class='btn' data-e>Edytuj</button><button class='btn del' data-d>Usuń</button>" : ""}</span>`;
+    li.innerHTML = `<span><b>${esc(x.name)}</b>${geo}</span><span class='row' style='justify-content:flex-end'>${covers}${geoBtns}${bill}${canEdit ? "<button class='btn' data-e>Edytuj</button><button class='btn del' data-d>Usuń</button>" : ""}</span>`;
     const pb = li.querySelector("[data-p]");
     if (pb) pb.onclick = () => { pc.client = x.id; document.querySelector("nav button[data-tab=cennik]").click(); };
     const gb = li.querySelector("[data-g]"); if (gb) gb.onclick = () => captureLocation(x.id);
     const gx = li.querySelector("[data-gx]"); if (gx) gx.onclick = () => clearLocation(x.id);
     const ls = li.querySelector("[data-line]");
     if (ls && local.isAdmin) ls.onchange = () => changeCatalog({ method: "PUT", body: { id: x.id, name: x.name, lineId: ls.value || null } });
+    const cvb = li.querySelector("[data-cv]");
+    if (cvb) cvb.onchange = () => changeCatalog({ method: "PUT", body: { id: x.id, name: x.name, splitCovers: cvb.checked } });
     const ub = li.querySelector("[data-u]");
     if (ub) ub.onchange = () => changeCatalog({ method: "PUT", body: { id: x.id, name: x.name, billKg: ub.checked } });
     if (!canEdit) { ul.append(li); return; }
@@ -1212,11 +1275,12 @@ $("#tAllItems").onclick = () => { touch.allItems = !touch.allItems; renderTouch(
 // okno ilości: duża klawiatura numeryczna; dla „szt.+kg” dwa pola
 // opts: { max: {qty, kg} – najwyżej tyle (stan magazynu), fill: wartości na start, ok: napis przycisku, onAdd(entry) }
 const q = { client: null, item: null, fields: [], active: "", opts: {} };
-const FIELD = { szt: "Sztuki", kg: "Kilogramy" };
+const FIELD = { szt: "Sztuki", kg: "Kilogramy", big: "Poszwy duże", small: "Poszwy małe" };
 const numTxt = n => String(n).replace(".", ",");
 function openQty(c, it, opts = {}) {
   const u = unitOfItem(it);
-  Object.assign(q, { client: c, item: it, opts, fields: u === "szt_kg" ? ["szt", "kg"] : [u], active: u === "kg" ? "kg" : "szt" });
+  const split = !opts.max && splitFor(c, it);
+  Object.assign(q, { client: c, item: it, opts, split, fields: split ? ["kg", "big", "small"] : u === "szt_kg" ? ["szt", "kg"] : [u], active: split || u === "kg" ? "kg" : "szt" });
   $("#qOk").textContent = opts.ok || "Dodaj";
   $("#qClient").textContent = c.name;
   $("#qTitle").textContent = it.name;
@@ -1263,7 +1327,12 @@ function addFromQty() {
   const u = unitOfItem(q.item);
   const pcs = Math.round(val("szt")), kg = r2(val("kg"));
   let e;
-  if (u === "szt_kg") {
+  if (q.split) {
+    const big = Math.round(val("big")), small = Math.round(val("small"));
+    if (!kg) { $("#qErr").textContent = "Podaj kilogramy."; q.active = "kg"; markQ(); return; }
+    if (!(big + small)) { $("#qErr").textContent = "Podaj poszwy duże i małe."; q.active = "big"; markQ(); return; }
+    e = { unit: "szt_kg", qty: big + small, kg, big, small };
+  } else if (u === "szt_kg") {
     if (!pcs || !kg) { $("#qErr").textContent = !pcs ? "Podaj liczbę sztuk." : "Podaj kilogramy."; q.active = !pcs ? "szt" : "kg"; markQ(); return; }
     e = { unit: u, qty: pcs, kg };
   } else {
@@ -1472,6 +1541,9 @@ $("#stLabels").onclick = () => printLabels(false);
 $("#lbTest").onclick = printTestLabel;
 $("#commitCancel").onclick = () => { cancelCommit(); };
 $("#sAutoSave").checked = autoSave();
+function renderCommitSec() { $("#sCommitSec").value = commitMs() / 1000; $("#sCommitSecTxt").textContent = commitMs() / 1000; }
+$("#sCommitSec").onchange = e => { local.commitSec = Math.min(60, Math.max(1, Math.round(Number(e.target.value) || 4))); renderCommitSec(); savePrefs(); };
+renderCommitSec();
 $("#sAutoSave").onchange = e => { local.autoSave = e.target.checked; savePrefs(); };
 $("#sAutoLabel").checked = autoLabel();
 $("#sAutoLabel").onchange = e => { local.autoLabel = e.target.checked; savePrefs(); };
@@ -1479,7 +1551,7 @@ $("#sAutoLabel").onchange = e => { local.autoLabel = e.target.checked; savePrefs
 // ---------- ustawienia stanowiska: przeglądarka + konto (baza) + program pomocniczy ----------
 // Chrome na stanowisku może czyścić dane strony przy zamknięciu. Dlatego ustawienia pedału
 // i drukarki zapisujemy w trzech miejscach, a przy starcie bierzemy najnowsze (pole `at`).
-const PREF_KEYS = ["ptt", "pttKey", "autoSave", "autoLabel", "repeat", "labelPrinter"];
+const PREF_KEYS = ["ptt", "pttKey", "autoSave", "autoLabel", "repeat", "labelPrinter", "commitSec"];
 const isDesktop = !/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent); // telefony nie pytają programu na 127.0.0.1
 function prefsOf() { const p = { at: local.prefsAt || 0 }; for (const k of PREF_KEYS) if (local[k] !== undefined) p[k] = local[k]; return p; }
 function savePrefs() {
@@ -1493,7 +1565,7 @@ function applyPrefs(p, from) {
   for (const k of PREF_KEYS) if (k in p) local[k] = p[k];
   local.prefsAt = p.at; save();
   $("#sRepeat").checked = local.repeat !== false;
-  $("#sAutoSave").checked = autoSave(); $("#sAutoLabel").checked = autoLabel();
+  $("#sAutoSave").checked = autoSave(); $("#sAutoLabel").checked = autoLabel(); renderCommitSec();
   if (local.labelPrinter) $("#lbPrinter").innerHTML = `<option value=''>— okno drukowania Chrome —</option><option selected>${esc(local.labelPrinter)}</option>`;
   renderPttSettings(); ui();
   log("Przywrócono ustawienia pedału i drukarki (" + from + ")", "ok");
@@ -1526,7 +1598,7 @@ const lineName = id => id === ALL ? "Wszyscy klienci" : id === NONE ? "Klienci b
 function available() {
   const m = new Map();
   for (const s of st.stock) m.set(skey(s.client, s.item, s.unit), { ...s });
-  const take = r => { const cur = m.get(skey(r.client, r.item, r.unit)); if (cur) { cur.qty = r2(cur.qty - r.qty); cur.kg = r2(cur.kg - (r.kg || 0)); } };
+  const take = r => { const cur = m.get(skey(r.client, r.item, r.unit)); if (cur) { cur.qty = r2(cur.qty - r.qty); cur.kg = r2(cur.kg - (r.kg || 0)); if (hasCovers(cur) && hasCovers(r)) { cur.big -= r.big; cur.small -= r.small; } } };
   local.drv.route.forEach(take);
   local.pending.filter(p => p.kind !== "magazyn" && !p.saved).forEach(p => (p.route || []).forEach(take));
   return [...m.values()].filter(s => s.qty > 0 || s.kg > 0);
@@ -1608,7 +1680,7 @@ function renderDriveItems(c) {
     b.className = "tile" + (done ? " done" : "");
     b.innerHTML = `<span>${esc(s.item)}</span><span class='sub'>w magazynie: ${fmtEntry(s)}</span><span class='sub'>dotknij – zabierz całość</span>` + (done ? `<span class='got'>✓ w trasie ${fmtEntry(done)}</span>` : "");
     // kierowca zabiera zawsze całość tego, co jest w magazynie (bez wpisywania mniejszej ilości)
-    b.onclick = () => s.qty <= 0 ? bigAlert(`„${s.item}”: w magazynie nie ma sztuk do zabrania. Kierownik pralni może poprawić stan magazynu.`) : drvAdd(c, s.item, s.unit === "szt_kg" ? { unit: s.unit, qty: s.qty, kg: s.kg } : { unit: s.unit, qty: s.qty });
+    b.onclick = () => s.qty <= 0 ? bigAlert(`„${s.item}”: w magazynie nie ma sztuk do zabrania. Kierownik pralni może poprawić stan magazynu.`) : drvAdd(c, s.item, s.unit === "szt_kg" ? { unit: s.unit, qty: s.qty, kg: s.kg, ...(hasCovers(s) ? { big: s.big, small: s.small } : {}) } : { unit: s.unit, qty: s.qty });
     box.append(b);
   }
   // to, co już w całości zabrane
@@ -1625,7 +1697,7 @@ $("#dAll").onclick = () => {
   const c = drv.client; if (!c) return;
   for (const s of available().filter(x => x.client === c.name)) {
     if (s.qty <= 0) continue;
-    drvAdd(c, s.item, s.unit === "szt_kg" ? { unit: s.unit, qty: s.qty, kg: s.kg } : { unit: s.unit, qty: s.qty });
+    drvAdd(c, s.item, s.unit === "szt_kg" ? { unit: s.unit, qty: s.qty, kg: s.kg, ...(hasCovers(s) ? { big: s.big, small: s.small } : {}) } : { unit: s.unit, qty: s.qty });
   }
 };
 $("#dBack").onclick = () => { drv.client = null; renderDrive(); };
