@@ -48,3 +48,9 @@ export async function laundryUser({ admin = false, manager = false, driver = fal
 
   return { user };
 }
+
+/**
+ * Stałe hasło usuwania tras i wpisów magazynu (tylko administrator). Chroni przed
+ * przypadkowym kliknięciem, to nie zabezpieczenie konta.
+ */
+export const DELETE_PASSWORD = "aaa";
