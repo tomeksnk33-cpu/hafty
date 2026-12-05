@@ -1,6 +1,6 @@
 import "server-only";
 
-import { LaundryUnit } from "@/generated/prisma/enums";
+import { LaundryStockKind, LaundryUnit } from "@/generated/prisma/enums";
 import { prisma } from "@/lib/db";
 
 export const unitOut = (unit: LaundryUnit) =>
@@ -35,4 +35,71 @@ export async function currentStock(where: { clientName?: string; itemName?: stri
     )
     .filter((s) => s.qty !== 0 || s.kg !== 0)
     .sort((a, b) => a.client.localeCompare(b.client, "pl") || a.item.localeCompare(b.item, "pl"));
+}
+
+export type StockPackage = {
+  no: number | null;
+  client: string;
+  item: string;
+  unit: "szt" | "kg" | "szt_kg";
+  qty: number;
+  kg: number;
+  big?: number;
+  small?: number;
+  worker: string;
+  date: Date;
+};
+
+/**
+ * Paczki w magazynie: przyjęcia wypranego prania od ostatniego wydania danej pozycji
+ * (kierowca zabiera zawsze cały stan), tylko dla pozycji, których stan jest dodatni.
+ */
+export async function stockPackages(stock?: StockRow[]): Promise<StockPackage[]> {
+  const rows = (stock ?? (await currentStock())).filter((s) => s.qty > 0 || s.kg > 0);
+  if (!rows.length) return [];
+  const key = (c: string, i: string, u: string) => c + "\u0000" + i + "\u0000" + u;
+  const open = new Set(rows.map((s) => key(s.client, s.item, s.unit)));
+  const clients = [...new Set(rows.map((s) => s.client))];
+
+  const delivered = await prisma.laundryStockMove.groupBy({
+    by: ["clientName", "itemName", "unit"],
+    where: { kind: LaundryStockKind.DELIVERED, clientName: { in: clients } },
+    _max: { createdAt: true },
+  });
+  const since = new Map(delivered.map((d) => [key(d.clientName, d.itemName, unitOut(d.unit)), d._max.createdAt]));
+
+  const washed = await prisma.laundryStockMove.findMany({
+    where: { kind: LaundryStockKind.WASHED, clientName: { in: clients } },
+    orderBy: [{ createdAt: "asc" }, { packageNo: "asc" }],
+    select: {
+      packageNo: true,
+      clientName: true,
+      itemName: true,
+      unit: true,
+      quantity: true,
+      weightKg: true,
+      coversBig: true,
+      coversSmall: true,
+      workerName: true,
+      createdAt: true,
+    },
+  });
+
+  return washed
+    .filter((m) => {
+      const k = key(m.clientName, m.itemName, unitOut(m.unit));
+      const after = since.get(k);
+      return open.has(k) && (!after || m.createdAt > after);
+    })
+    .map((m) => ({
+      no: m.packageNo,
+      client: m.clientName,
+      item: m.itemName,
+      unit: unitOut(m.unit),
+      qty: m.quantity,
+      kg: m.weightKg ?? 0,
+      ...(m.coversBig !== null && m.coversSmall !== null ? { big: m.coversBig, small: m.coversSmall } : {}),
+      worker: m.workerName,
+      date: m.createdAt,
+    }));
 }

@@ -4,7 +4,7 @@ import { z } from "zod";
 import { LaundryStockKind, LaundryUnit } from "@/generated/prisma/enums";
 import { prisma } from "@/lib/db";
 import { DELETE_PASSWORD, laundryUser } from "@/lib/pralnia/access";
-import { currentStock, unitIn, unitOut } from "@/lib/pralnia/stock";
+import { currentStock, stockPackages, unitIn, unitOut } from "@/lib/pralnia/stock";
 
 export const dynamic = "force-dynamic";
 
@@ -53,8 +53,9 @@ export async function GET() {
   const { denied } = await laundryUser();
   if (denied) return denied;
 
-  const [stock, recent] = await Promise.all([
-    currentStock(),
+  const stock = await currentStock();
+  const [packages, recent] = await Promise.all([
+    stockPackages(stock),
     prisma.laundryStockMove.findMany({
       where: { kind: { in: [LaundryStockKind.WASHED, LaundryStockKind.CORRECTION] } },
       orderBy: { createdAt: "desc" },
@@ -69,6 +70,7 @@ export async function GET() {
         weightKg: true,
         coversBig: true,
         coversSmall: true,
+        packageNo: true,
         workerName: true,
         createdAt: true,
       },
@@ -77,8 +79,10 @@ export async function GET() {
 
   return NextResponse.json({
     stock,
+    packages,
     recent: recent.map((m) => ({
       id: m.id,
+      no: m.packageNo,
       kind: m.kind === LaundryStockKind.CORRECTION ? "korekta" : "wyprane",
       client: m.clientName,
       item: m.itemName,
@@ -105,8 +109,13 @@ export async function POST(request: Request) {
   const { id, entries } = parsed.data;
 
   // ta sama partia wysłana drugi raz (zerwane połączenie) — już zapisana
-  if (await prisma.laundryStockMove.findFirst({ where: { batchId: id }, select: { id: true } })) {
-    return NextResponse.json({ saved: true, duplicate: true });
+  const done = await prisma.laundryStockMove.findMany({
+    where: { batchId: id },
+    orderBy: { packageNo: "asc" },
+    select: { packageNo: true },
+  });
+  if (done.length) {
+    return NextResponse.json({ saved: true, duplicate: true, packages: done.map((m) => m.packageNo) });
   }
 
   // jednostka z asortymentu na serwerze, gdy pozycja nadal istnieje
@@ -116,8 +125,15 @@ export async function POST(request: Request) {
   });
   const units = new Map(items.map((i) => [i.name.toLowerCase(), i.unit]));
 
+  // kolejne numery paczek (jedna paczka = jeden wpis), w kolejności wpisów
+  const numbers = (
+    await prisma.$queryRaw<{ n: bigint }[]>`SELECT nextval('"LaundryPackageNo"') AS n FROM generate_series(1, ${entries.length}::int)`
+  )
+    .map((r) => Number(r.n))
+    .sort((a, b) => a - b);
+
   await prisma.laundryStockMove.createMany({
-    data: entries.map((e) => {
+    data: entries.map((e, i) => {
       let unit = units.get(e.item.toLowerCase()) ?? unitIn(e.unit);
       if (unit === LaundryUnit.SZT_KG && e.kg === undefined) unit = unitIn(e.unit === "szt_kg" ? "szt" : e.unit);
       return {
@@ -129,6 +145,7 @@ export async function POST(request: Request) {
         weightKg: unit === LaundryUnit.SZT_KG ? r2(e.kg ?? 0) : null,
         coversBig: e.big !== undefined && e.small !== undefined ? e.big : null,
         coversSmall: e.big !== undefined && e.small !== undefined ? e.small : null,
+        packageNo: numbers[i],
         workerName: user.name,
         userId: user.id,
         batchId: id,
@@ -136,7 +153,7 @@ export async function POST(request: Request) {
     }),
   });
 
-  return NextResponse.json({ saved: true }, { status: 201 });
+  return NextResponse.json({ saved: true, packages: numbers }, { status: 201 });
 }
 
 /** Korekta stanu jednej pozycji (np. pomyłka, zgubione). Kierownik pralni albo administrator. */

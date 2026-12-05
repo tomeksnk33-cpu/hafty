@@ -400,10 +400,12 @@ function cancelCommit() {
 async function commitNow() {
   const p = commitPending; if (!p) return;
   clearTimeout(p.timer); commitPending = null; ui();
-  local.pending.push({ kind: "magazyn", id: newId(), date: new Date().toISOString(), route: plain(p.entries) });
+  const id = newId();
+  local.pending.push({ kind: "magazyn", id, date: new Date().toISOString(), route: plain(p.entries) });
   save();
-  if (autoLabel()) printEntryLabels(p.entries);
   const ok = await flushPending(false);
+  // etykieta po zapisie, bo numer paczki nadaje serwer (bez internetu: etykieta bez numeru)
+  if (autoLabel()) { const nos = packNos.get(id) || []; printEntryLabels(p.entries.map((e, i) => ({ ...e, no: nos[i] }))); }
   log((ok ? "✓ Zapisano: " : "Zapisze się po powrocie internetu: ") + p.entries.map(e => e.client + " – " + e.item + " " + fmtEntry(e)).join("; "), ok ? "ok" : "warn");
 }
 
@@ -503,12 +505,14 @@ function renderBanner() {
   }
   b.innerHTML = "";
 }
+// numery paczek nadane przez serwer (id partii -> numery w kolejności wpisów)
+const packNos = new Map();
 // wysyła zaległe wpisy (partie na magazyn i trasy kierowcy); true, gdy wszystko poszło
 async function flushPending(verbose) {
   let ok = true;
   for (const p of [...local.pending]) {
     try {
-      if (p.kind === "magazyn") await api("magazyn", { method: "POST", body: { id: p.id, entries: p.route } });
+      if (p.kind === "magazyn") { const r = await api("magazyn", { method: "POST", body: { id: p.id, entries: p.route } }); if (r && r.packages) packNos.set(p.id, r.packages); }
       else await api("trasy", { method: "POST", body: p });
       local.pending = local.pending.filter(x => x.id !== p.id); save();
       log(p.kind === "magazyn" ? "Zapisano na magazynie" : "Wysłano podsumowanie trasy", "ok");
@@ -1357,32 +1361,38 @@ $("#qCancel").onclick = $("#qClose").onclick = () => $("#qDialog").close();
 // ---------- magazyn czystego prania ----------
 // Pracownik pralni zapisuje wyprane pranie (lista po prawej -> „Zapisz na magazyn”),
 // kierowca zabiera je trasą. Stan liczy serwer; kierownik może poprawić pozycję.
-const st = { stock: [], recent: [] };
+const st = { stock: [], packages: [], recent: [] };
 async function loadStock() {
-  try { const d = await api("magazyn"); st.stock = d.stock || []; st.recent = d.recent || []; } catch (e) { return; }
+  try { const d = await api("magazyn"); st.stock = d.stock || []; st.packages = d.packages || []; st.recent = d.recent || []; } catch (e) { return; }
   renderStock(); renderDrive();
 }
 const skey = (client, item, unit) => client + "\u0000" + item + "\u0000" + (unit || "szt");
 const lineOfClient = name => { const c = cat().clients.find(x => x.name === name); return c && c.lineId ? lineName(c.lineId) : ""; };
+const pkNo = no => no != null ? "nr " + no : "bez nr";
+const packagesOf = (client, item, unit) => st.packages.filter(p => p.client === client && (item === undefined || (p.item === item && p.unit === unit)));
+const paczek = n => n === 1 ? "1 paczka" : n + (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? " paczki" : " paczek");
+// okno „Stan magazynu”: paczki każdego klienta (podgląd) i stan pozycji (kierownik może poprawić)
 function renderStock() {
   const by = new Map();
   st.stock.forEach((s, i) => { if (!by.has(s.client)) by.set(s.client, []); by.get(s.client).push(i); });
-  $("#stCount").textContent = by.size ? `(${by.size} ${by.size === 1 ? "klient" : "klientów"})` : "";
+  const n = st.packages.length;
+  $("#stCount").textContent = by.size ? `(${n ? paczek(n) + ", " : ""}${by.size} ${by.size === 1 ? "klient" : "klientów"})` : "(pusty)";
   if (!by.size) $("#stList").innerHTML = "<p class='small'>Magazyn jest pusty.</p>";
   else {
-    let h = "<table>";
+    let h = "<table class='stT'>";
     for (const [c, idx] of by) {
-      const ln = lineOfClient(c);
-      h += `<tr><th colspan=3>${esc(c)}${ln ? ` <span class='small'>· trasa ${esc(ln)}</span>` : ""}</th></tr>`;
+      const ln = lineOfClient(c), pk = packagesOf(c);
+      h += `<tr><th colspan=4>${esc(c)}${ln ? ` <span class='small'>· trasa ${esc(ln)}</span>` : ""}${pk.length ? ` <span class='small'>· ${paczek(pk.length)}</span>` : ""}</th></tr>`;
+      for (const p of pk) h += `<tr><td class='n'><b>${pkNo(p.no)}</b></td><td>${esc(p.item)}</td><td class='n'>${fmtEntry(p)}</td><td class='small'>${esc(whenText(p.date))} · ${esc(p.worker)}</td></tr>`;
       for (const i of idx) {
         const s = st.stock[i], neg = s.qty < 0 || s.kg < 0;
-        h += `<tr><td>${esc(s.item)}</td><td class='n${neg ? " bad" : ""}'><b>${fmtEntry(s)}</b></td><td class='n'>${local.canManage ? `<button class='btn' data-fix='${i}'>Popraw</button>` : ""}</td></tr>`;
+        h += `<tr class='stSum'><td class='small'>razem</td><td>${esc(s.item)}</td><td class='n${neg ? " bad" : ""}'><b>${fmtEntry(s)}</b></td><td class='n'>${local.canManage ? `<button class='btn' data-fix='${i}'>Popraw</button>` : ""}</td></tr>`;
       }
     }
     $("#stList").innerHTML = h + "</table>";
     $("#stList").querySelectorAll("[data-fix]").forEach(b => b.onclick = () => fixStock(st.stock[+b.dataset.fix]));
   }
-  $("#stRecent").innerHTML = st.recent.length ? "<table>" + st.recent.map((m, i) => `<tr><td class='small'>${esc(whenText(m.date))} · ${esc(m.worker)}${m.kind === "korekta" ? " · korekta" : ""}</td><td>${esc(m.client)}</td><td>${esc(m.item)}</td><td class='n'>${fmtEntry(m)}</td>${local.isAdmin ? `<td class='n'><button class='btn del' data-rx='${i}'>Usuń</button></td>` : ""}</tr>`).join("") + "</table>" : "<p class='small'>Brak.</p>";
+  $("#stRecent").innerHTML = st.recent.length ? "<table>" + st.recent.map((m, i) => `<tr><td class='small'>${esc(whenText(m.date))} · ${esc(m.worker)}${m.kind === "korekta" ? " · korekta" : m.no != null ? " · <b>nr " + m.no + "</b>" : ""}</td><td>${esc(m.client)}</td><td>${esc(m.item)}</td><td class='n'>${fmtEntry(m)}</td>${local.isAdmin ? `<td class='n'><button class='btn del' data-rx='${i}'>Usuń</button></td>` : ""}</tr>`).join("") + "</table>" : "<p class='small'>Brak.</p>";
   $("#stRecent").querySelectorAll("[data-rx]").forEach(b => b.onclick = () => deleteStockEntry(st.recent[+b.dataset.rx]));
 }
 // usunięcie pomyłkowego wpisu na magazyn — tylko administrator, z hasłem jak przy trasach
@@ -1409,10 +1419,14 @@ async function fixStock(s) {
   loadStock();
 }
 $("#stRefresh").onclick = loadStock;
+$("#stOpen").onclick = async () => { renderStock(); $("#stDialog").showModal(); await loadStock(); };
+$("#stClose").onclick = () => $("#stDialog").close();
 
 // ---------- raport do druku: osobna strona dla każdej trasy ----------
 // Stan magazynu (pranie do wydania) pogrupowany po trasach kierowców + zgłoszenia „do odebrania”.
 // Komenda głosowa „drukuj raport” albo przycisk 🖨 przy stanie magazynu.
+// numery paczek w raporcie: „12, 15, 18 (3)”
+const pkCell = list => list.length ? list.map(p => p.no ?? "?").join(", ") + (list.length > 1 ? ` (${list.length})` : "") : "";
 async function printReport(spoken) {
   if (local.route.length) {
     const msg = "Najpierw zapisz wyprane pranie na magazyn, potem drukuj raport.";
@@ -1433,19 +1447,20 @@ async function printReport(spoken) {
   let h = "";
   for (const id of order) {
     const { stock, pickups } = groups.get(id);
-    let pcs = 0, kg = 0;
+    let pcs = 0, kg = 0, npk = 0;
+    for (const c of stock.keys()) npk += packagesOf(c).length;
     h += `<div class="rpPage"><div class="rpHead"><h1>Trasa: ${esc(lineName(id))}</h1><div>${esc(when)}</div></div>`;
-    h += `<p class="rpMeta">Klientów z praniem: <b>${stock.size}</b>${pickups.length ? ` · do odebrania: <b>${pickups.length}</b>` : ""} · wydrukował(a): ${esc(local.worker || "")}</p>`;
+    h += `<p class="rpMeta">Klientów z praniem: <b>${stock.size}</b> · paczek: <b>${npk}</b>${pickups.length ? ` · do odebrania: <b>${pickups.length}</b>` : ""} · wydrukował(a): ${esc(local.worker || "")}</p>`;
     if (stock.size) {
-      h += "<table class='rpT'><thead><tr><th>Klient</th><th>Asortyment</th><th class='n'>Sztuki</th><th class='n'>Kg</th><th class='chk'>✓</th></tr></thead><tbody>";
+      h += "<table class='rpT'><thead><tr><th>Klient</th><th>Asortyment</th><th class='n'>Sztuki</th><th class='n'>Kg</th><th>Paczki</th><th class='chk'>✓</th></tr></thead><tbody>";
       for (const [client, rows] of [...stock].sort((a, b) => a[0].localeCompare(b[0], "pl"))) {
         rows.forEach((r, i) => {
           const q = r.unit === "kg" ? null : r.qty, k = r.unit === "kg" ? r.qty : r.unit === "szt_kg" ? r.kg : null;
           if (q) pcs += q; if (k) kg += k;
-          h += `<tr${i === 0 ? " class='rpFirst'" : ""}><td>${i === 0 ? `<b>${esc(client)}</b>` : ""}</td><td>${esc(r.item)}</td><td class='n'>${q != null ? fmtNum(q) : ""}</td><td class='n'>${k != null ? fmtNum(k) : ""}</td><td class='chk'>☐</td></tr>`;
+          h += `<tr${i === 0 ? " class='rpFirst'" : ""}><td>${i === 0 ? `<b>${esc(client)}</b>` : ""}</td><td>${esc(r.item)}</td><td class='n'>${q != null ? fmtNum(q) : ""}</td><td class='n'>${k != null ? fmtNum(k) : ""}</td><td class='pk'>${pkCell(packagesOf(client, r.item, r.unit))}</td><td class='chk'>☐</td></tr>`;
         });
       }
-      h += `</tbody><tfoot><tr><td colspan="2">Razem</td><td class='n'>${fmtNum(pcs)}</td><td class='n'>${fmtNum(r2(kg))}</td><td></td></tr></tfoot></table>`;
+      h += `</tbody><tfoot><tr><td colspan="2">Razem</td><td class='n'>${fmtNum(pcs)}</td><td class='n'>${fmtNum(r2(kg))}</td><td>${paczek(npk)}</td><td></td></tr></tfoot></table>`;
     } else h += "<p>Brak prania w magazynie dla tej trasy.</p>";
     if (pickups.length) {
       h += "<h2>Do odebrania</h2><table class='rpT'><tbody>";
@@ -1475,8 +1490,8 @@ function doPrint(html, pageSize, kind) {
 // Komenda głosowa „drukuj etykiety” albo przycisk 🏷 przy stanie magazynu; etykieta testowa w Ustawieniach.
 const LABEL_SIZE = "57mm 32mm";
 const fitPt = (text, maxPt, widthChars) => Math.max(7, Math.min(maxPt, Math.floor(maxPt * widthChars / Math.max(text.length, 1))));
-function labelHtml({ line, client, items, date }) {
-  return `<div class="lbl"><div class="lbTop"><span>${esc(line || "")}</span><span>${esc(date)}</span></div>` +
+function labelHtml({ no, line, client, items, date }) {
+  return `<div class="lbl"><div class="lbTop">${no != null ? `<span class="lbNo">${esc(String(no))}</span>` : ""}<span class="lbLine">${esc(line || "")}</span><span>${esc(date)}</span></div>` +
     `<div class="lbClient" style="font-size:${fitPt(client, 15, 14)}pt">${esc(client)}</div>` +
     `<div class="lbItems" style="font-size:${items.length > 60 ? 6.5 : 8}pt">${esc(items)}</div></div>`;
 }
@@ -1487,17 +1502,15 @@ async function printLabels(spoken) {
     return;
   }
   await loadStock();
-  const by = new Map();
-  for (const x of st.stock) { if (x.qty <= 0 && x.kg <= 0) continue; if (!by.has(x.client)) by.set(x.client, []); by.get(x.client).push(x); }
-  if (!by.size) { if (spoken) await say("Magazyn jest pusty"); else bigAlert("Magazyn jest pusty. Nie ma etykiet do wydruku."); return; }
+  // jedna etykieta na paczkę w magazynie (z numerem paczki)
+  if (!st.packages.length) { if (spoken) await say("Magazyn jest pusty"); else bigAlert("Magazyn jest pusty. Nie ma etykiet do wydruku."); return; }
   const lineOrder = new Map((cat().lines || []).map((l, i) => [l.id, i]));
   const cl = name => cat().clients.find(c => c.name === name);
   const rank = name => { const c = cl(name); return c && lineOrder.has(c.lineId) ? lineOrder.get(c.lineId) : 999; };
-  const names = [...by.keys()].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b, "pl"));
-  const date = shortDate(new Date());
-  const list = names.map(n => ({ line: lineOfClient(n) || "bez trasy", client: n, date,
-    items: by.get(n).map(r => r.item + " " + fmtEntry(r)).join(" · ") }));
-  log("Etykiety: " + names.length, "ok");
+  const pk = [...st.packages].sort((a, b) => rank(a.client) - rank(b.client) || a.client.localeCompare(b.client, "pl") || (a.no ?? 0) - (b.no ?? 0));
+  // data na etykiecie = przyjęcie paczki na magazyn
+  const list = pk.map(p => ({ no: p.no ?? undefined, line: lineOfClient(p.client) || "bez trasy", client: p.client, date: shortDate(new Date(p.date)), items: p.item + " " + fmtEntry(p) }));
+  log("Etykiety: " + list.length, "ok");
   if (spoken) await say("Drukuję etykiety", { thenListen: false });
   printLabelData(list);
 }
@@ -1519,11 +1532,11 @@ async function printLabelData(list) {
 }
 function printEntryLabels(entries) {
   const date = shortDate(new Date());
-  printLabelData(entries.map(e => ({ line: lineOfClient(e.client) || "bez trasy", client: e.client, date, items: e.item + " " + fmtEntry(e) })));
+  printLabelData(entries.map(e => ({ no: e.no ?? undefined, line: lineOfClient(e.client) || "bez trasy", client: e.client, date, items: e.item + " " + fmtEntry(e) })));
 }
 function printTestLabel() {
   const c = cat().clients[0];
-  printLabelData([{ line: c ? lineOfClient(c.name) || "Trasa" : "Trasa", client: c ? c.name : "Hotel Pod Lipami", date: shortDate(new Date()),
+  printLabelData([{ no: 123, line: c ? lineOfClient(c.name) || "Trasa" : "Trasa", client: c ? c.name : "Hotel Pod Lipami", date: shortDate(new Date()),
     items: "pościel 20 szt. · 8 kg · ręczniki 35 szt. · 12,5 kg" }]);
 }
 // wybór drukarki etykiet (lista z programu pomocniczego), zapamiętany na tym komputerze
@@ -1556,11 +1569,15 @@ renderCommitSec();
 $("#sAutoSave").onchange = e => { local.autoSave = e.target.checked; savePrefs(); };
 $("#sAutoLabel").checked = autoLabel();
 $("#sAutoLabel").onchange = e => { local.autoLabel = e.target.checked; savePrefs(); };
+// zgłoszenia „Do odebrania” w Magazynie: domyślnie ukryte, włącza się w Ustawieniach
+function renderPickupsShown() { $("#sShowPickups").checked = !!local.showPickups; $("#pickups").style.display = local.showPickups ? "" : "none"; $("#pickups").hidden = false; }
+$("#sShowPickups").onchange = e => { local.showPickups = e.target.checked; renderPickupsShown(); savePrefs(); };
+renderPickupsShown();
 
 // ---------- ustawienia stanowiska: przeglądarka + konto (baza) + program pomocniczy ----------
 // Chrome na stanowisku może czyścić dane strony przy zamknięciu. Dlatego ustawienia pedału
 // i drukarki zapisujemy w trzech miejscach, a przy starcie bierzemy najnowsze (pole `at`).
-const PREF_KEYS = ["ptt", "pttKey", "autoSave", "autoLabel", "repeat", "labelPrinter", "commitSec"];
+const PREF_KEYS = ["ptt", "pttKey", "autoSave", "autoLabel", "repeat", "labelPrinter", "commitSec", "showPickups"];
 const isDesktop = !/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent); // telefony nie pytają programu na 127.0.0.1
 function prefsOf() { const p = { at: local.prefsAt || 0 }; for (const k of PREF_KEYS) if (local[k] !== undefined) p[k] = local[k]; return p; }
 function savePrefs() {
@@ -1574,7 +1591,7 @@ function applyPrefs(p, from) {
   for (const k of PREF_KEYS) if (k in p) local[k] = p[k];
   local.prefsAt = p.at; save();
   $("#sRepeat").checked = local.repeat !== false;
-  $("#sAutoSave").checked = autoSave(); $("#sAutoLabel").checked = autoLabel(); renderCommitSec();
+  $("#sAutoSave").checked = autoSave(); $("#sAutoLabel").checked = autoLabel(); renderCommitSec(); renderPickupsShown();
   if (local.labelPrinter) $("#lbPrinter").innerHTML = `<option value=''>— okno drukowania Chrome —</option><option selected>${esc(local.labelPrinter)}</option>`;
   renderPttSettings(); ui();
   log("Przywrócono ustawienia pedału i drukarki (" + from + ")", "ok");

@@ -5,7 +5,7 @@
 # POST /wylacz od strony aplikacji (naglowek Origin z listy ponizej)
 # wylacza komputer po 5 sekundach. GET /ping odpowiada "ok", GET /wersja - wersje.
 # GET /drukarki - lista drukarek Windows (JSON).
-# POST /etykiety - JSON {printer, w, h, labels:[{line, date, client, items}]}
+# POST /etykiety - JSON {printer, w, h, labels:[{no, line, date, client, items}]}
 #   drukuje etykiety (w x h mm, domyslnie 57 x 32) na wskazanej drukarce.
 # GET /ustawienia, POST /ustawienia - ustawienia stanowiska pralni (JSON) zapisane w pliku obok programu.
 # Instaluje go zainstaluj-wylaczanie.cmd (uruchamianie przy logowaniu do Windows).
@@ -15,7 +15,7 @@ param(
   [string[]]$Origins = @("https://gtm-bukowski.vercel.app")
 )
 
-$Version = "4"
+$Version = "5"
 # ustawienia stanowiska pralni (pedal, drukarka etykiet) - przezywaja czyszczenie danych Chrome
 $PrefsFile = Join-Path $PSScriptRoot "ustawienia-pralni.json"
 Add-Type -AssemblyName System.Drawing
@@ -56,23 +56,37 @@ function Print-Labels($req) {
       $m = $g.MeasureString($client, $f, [int][Math]::Floor($cw))
       $one = $g.MeasureString($client, $f)
       $f.Dispose()
-      if ($m.Height -le 11.0 -and ($one.Width -le $cw -or $size -le 10)) { break }
+      if ($m.Height -le 10.0 -and ($one.Width -le $cw -or $size -le 10)) { break }
       $size -= 1
     }
     $fC = New-Object System.Drawing.Font("Arial", $size, [System.Drawing.FontStyle]::Bold)
-    $ch = [Math]::Min(11.0, $g.MeasureString($client, $fC, [int][Math]::Floor($cw)).Height)
+    $ch = [Math]::Min(10.0, $g.MeasureString($client, $fC, [int][Math]::Floor($cw)).Height)
     $items = [string]$L.items
     $itemPt = if ($items.Length -gt 60) { 6.5 } else { 7.5 }
     $fItems = New-Object System.Drawing.Font("Arial", $itemPt)
     $ih = [Math]::Min(8.0, $g.MeasureString($items, $fItems, [int][Math]::Floor($cw)).Height)
     # cala tresc na srodku etykiety w pionie, co najmniej 3 mm od gory i dolu
-    $total = $topH + 1.2 + $ch + 0.5 + $ih
+    $noH = if ($null -ne $L.no -and "$($L.no)" -ne "") { 4.8 } else { $topH }
+    $total = $noH + 1.2 + $ch + 0.5 + $ih
     $y = [Math]::Max(3.0, ($script:lh - $total) / 2.0)
-    $g.DrawString(([string]$L.line).ToUpper(), $fTop, $black, $x, $y)
+    # numer paczki w lewym gornym rogu, duza czcionka; trasa i data obok (do dolu wiersza)
+    $no = if ($null -ne $L.no -and "$($L.no)" -ne "") { [string]$L.no } else { "" }
+    $nx = $x; $rowH = $topH
+    if ($no) {
+      $fNo = New-Object System.Drawing.Font("Arial", 15.0, [System.Drawing.FontStyle]::Bold)
+      $nm = $g.MeasureString($no, $fNo)
+      $g.DrawString($no, $fNo, $black, ($x - 0.6), ($y - 0.6))
+      $nx = $x + $nm.Width + 0.4
+      $rowH = [Math]::Max($topH, $nm.Height - 1.2)
+      $fNo.Dispose()
+    }
+    $ty = $y + $rowH - $topH
     $ds = [string]$L.date
     $dw = $g.MeasureString($ds, $fTop).Width
-    $g.DrawString($ds, $fTop, $black, ($x + $cw - $dw), $y)
-    $y += $topH + 0.2
+    $lw = [Math]::Max(1.0, ($x + $cw - $dw - 1.0) - $nx)
+    $g.DrawString(([string]$L.line).ToUpper(), $fTop, $black, (New-Object System.Drawing.RectangleF($nx, $ty, $lw, $topH)))
+    $g.DrawString($ds, $fTop, $black, ($x + $cw - $dw), $ty)
+    $y += $rowH + 0.2
     $pen = New-Object System.Drawing.Pen([System.Drawing.Color]::Black, 0.4)
     $g.DrawLine($pen, $x, $y, ($x + $cw), $y)
     $y += 1.0
