@@ -4,7 +4,7 @@ import { z } from "zod";
 import { Prisma } from "@/generated/prisma/client";
 import { LaundryCatalogKind, LaundryStockKind, LaundryUnit } from "@/generated/prisma/enums";
 import { prisma } from "@/lib/db";
-import { laundryUser } from "@/lib/pralnia/access";
+import { DELETE_PASSWORD, laundryUser } from "@/lib/pralnia/access";
 import { describeDevice } from "@/lib/pralnia/device";
 import { mailErrorText } from "@/lib/mail";
 import { mailConfigured, sendMail } from "@/lib/pralnia/mail";
@@ -206,8 +206,6 @@ export async function POST(request: Request) {
   );
 }
 
-const DELETE_PASSWORD = "aaa";
-
 /** Usunięcie całej trasy (np. testowej) razem z jej wpisami. Tylko administrator. */
 export async function DELETE(request: Request) {
   const { denied } = await laundryUser({ admin: true });
@@ -216,7 +214,6 @@ export async function DELETE(request: Request) {
   const params = new URL(request.url).searchParams;
   const id = params.get("id");
   if (!id) return NextResponse.json({ error: "Brak id trasy." }, { status: 400 });
-  // Stałe hasło chroni przed przypadkowym kliknięciem (to nie zabezpieczenie konta).
   if (request.headers.get("x-haslo-usuniecia") !== DELETE_PASSWORD) {
     return NextResponse.json({ error: "Złe hasło. Trasa nie została usunięta." }, { status: 403 });
   }

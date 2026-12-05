@@ -3,7 +3,7 @@ import { z } from "zod";
 
 import { LaundryStockKind, LaundryUnit } from "@/generated/prisma/enums";
 import { prisma } from "@/lib/db";
-import { laundryUser } from "@/lib/pralnia/access";
+import { DELETE_PASSWORD, laundryUser } from "@/lib/pralnia/access";
 import { currentStock, unitIn, unitOut } from "@/lib/pralnia/stock";
 
 export const dynamic = "force-dynamic";
@@ -60,12 +60,15 @@ export async function GET() {
       orderBy: { createdAt: "desc" },
       take: 60,
       select: {
+        id: true,
         kind: true,
         clientName: true,
         itemName: true,
         unit: true,
         quantity: true,
         weightKg: true,
+        coversBig: true,
+        coversSmall: true,
         workerName: true,
         createdAt: true,
       },
@@ -75,12 +78,14 @@ export async function GET() {
   return NextResponse.json({
     stock,
     recent: recent.map((m) => ({
+      id: m.id,
       kind: m.kind === LaundryStockKind.CORRECTION ? "korekta" : "wyprane",
       client: m.clientName,
       item: m.itemName,
       unit: unitOut(m.unit),
       qty: m.quantity,
       kg: m.weightKg ?? 0,
+      ...(m.coversBig !== null && m.coversSmall !== null ? { big: m.coversBig, small: m.coversSmall } : {}),
       worker: m.workerName,
       date: m.createdAt,
     })),
@@ -163,4 +168,27 @@ export async function PATCH(request: Request) {
   });
 
   return NextResponse.json({ saved: true });
+}
+
+/**
+ * Usunięcie jednego wpisu przyjęcia na magazyn (albo korekty), np. pomyłkowego.
+ * Stan magazynu przelicza się sam. Tylko administrator, z hasłem jak przy trasach.
+ * Wydań trasą nie usuwa się tutaj — znikają razem z usuniętą trasą.
+ */
+export async function DELETE(request: Request) {
+  const { denied } = await laundryUser({ admin: true });
+  if (denied) return denied;
+
+  const id = new URL(request.url).searchParams.get("id");
+  if (!id) return NextResponse.json({ error: "Brak id wpisu." }, { status: 400 });
+  if (request.headers.get("x-haslo-usuniecia") !== DELETE_PASSWORD) {
+    return NextResponse.json({ error: "Złe hasło. Wpis nie został usunięty." }, { status: 403 });
+  }
+
+  const { count } = await prisma.laundryStockMove.deleteMany({
+    where: { id, kind: { in: [LaundryStockKind.WASHED, LaundryStockKind.CORRECTION] } },
+  });
+  if (count === 0) return NextResponse.json({ error: "Tego wpisu już nie ma." }, { status: 404 });
+
+  return NextResponse.json({ deleted: true });
 }

@@ -1382,7 +1382,16 @@ function renderStock() {
     $("#stList").innerHTML = h + "</table>";
     $("#stList").querySelectorAll("[data-fix]").forEach(b => b.onclick = () => fixStock(st.stock[+b.dataset.fix]));
   }
-  $("#stRecent").innerHTML = st.recent.length ? "<table>" + st.recent.map(m => `<tr><td class='small'>${esc(whenText(m.date))} · ${esc(m.worker)}${m.kind === "korekta" ? " · korekta" : ""}</td><td>${esc(m.client)}</td><td>${esc(m.item)}</td><td class='n'>${fmtEntry(m)}</td></tr>`).join("") + "</table>" : "<p class='small'>Brak.</p>";
+  $("#stRecent").innerHTML = st.recent.length ? "<table>" + st.recent.map((m, i) => `<tr><td class='small'>${esc(whenText(m.date))} · ${esc(m.worker)}${m.kind === "korekta" ? " · korekta" : ""}</td><td>${esc(m.client)}</td><td>${esc(m.item)}</td><td class='n'>${fmtEntry(m)}</td>${local.isAdmin ? `<td class='n'><button class='btn del' data-rx='${i}'>Usuń</button></td>` : ""}</tr>`).join("") + "</table>" : "<p class='small'>Brak.</p>";
+  $("#stRecent").querySelectorAll("[data-rx]").forEach(b => b.onclick = () => deleteStockEntry(st.recent[+b.dataset.rx]));
+}
+// usunięcie pomyłkowego wpisu na magazyn — tylko administrator, z hasłem jak przy trasach
+async function deleteStockEntry(m) {
+  const pass = await ask(`Usunąć wpis z magazynu?\n${m.client} – ${m.item} ${fmtEntry(m)}\n${whenText(m.date)} · ${m.worker}\nStan magazynu zmniejszy się o ten wpis.\nPodaj hasło usuwania:`, "", { password: true });
+  if (pass === null) return;
+  try { await api("magazyn?id=" + encodeURIComponent(m.id), { method: "DELETE", headers: { "X-Haslo-Usuniecia": pass.trim() } }); }
+  catch (e) { bigAlert("Nie usunięto: " + e.message); }
+  loadStock();
 }
 // korekta: kierownik podaje, ile faktycznie jest
 async function fixStock(s) {
