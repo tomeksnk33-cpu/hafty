@@ -2,7 +2,7 @@ import { MonthNav } from "@/components/month-nav";
 import { requireLaundrySanokUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { formatDate, monthName } from "@/lib/format";
-import { METERS, fmtNum, parseDay } from "@/lib/sanok/data";
+import { fmtNum, meterKind, parseDay } from "@/lib/sanok/data";
 import { parseMonth } from "@/lib/work-entries";
 
 import { addMeterReadings, deleteMeterReading, saveMonthKg } from "../actions";
@@ -12,24 +12,31 @@ export const dynamic = "force-dynamic";
 
 type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
 
-const FIELD = { GAS: "gas", WATER: "water", POWER: "power" } as const;
-
 export default async function MetersPage({ searchParams }: Props) {
   await requireLaundrySanokUser();
   const search = await searchParams;
   const day = parseDay(search.dzien);
   const range = parseMonth(search.miesiac);
 
-  const [last, history, month] = await Promise.all([
-    Promise.all(
-      METERS.map((m) =>
-        prisma.sanokMeterReading.findFirst({ where: { meter: m.key }, orderBy: [{ date: "desc" }, { createdAt: "desc" }] }),
-      ),
-    ),
-    prisma.sanokMeterReading.findMany({ orderBy: [{ date: "desc" }, { createdAt: "desc" }], take: 45 }),
+  const [meters, history, month] = await Promise.all([
+    prisma.sanokMeterDevice.findMany({
+      where: { active: true },
+      orderBy: [{ kind: "asc" }, { name: "asc" }],
+      select: {
+        id: true,
+        name: true,
+        kind: true,
+        forLaundry: true,
+        readings: { orderBy: [{ date: "desc" }, { createdAt: "desc" }], take: 1, select: { value: true, date: true } },
+      },
+    }),
+    prisma.sanokMeterReading.findMany({
+      orderBy: [{ date: "desc" }, { createdAt: "desc" }],
+      take: 45,
+      select: { id: true, value: true, date: true, workerName: true, meter: { select: { name: true, kind: true } } },
+    }),
     prisma.sanokMonth.findUnique({ where: { month: range.key } }),
   ]);
-  const meterOf = (key: string) => METERS.find((m) => m.key === key)!;
 
   return (
     <div className="grid gap-8">
@@ -40,24 +47,37 @@ export default async function MetersPage({ searchParams }: Props) {
         </p>
         <Flash search={search} />
         <DayNav day={day} path="/pralnia-sanok/liczniki" />
-        <form action={addMeterReadings} className="card grid max-w-2xl gap-4 p-5">
-          <input type="hidden" name="day" value={day} />
-          {METERS.map((m, i) => (
-            <label key={m.key} className="flex flex-wrap items-center gap-3">
-              <span className="w-24 text-lg font-medium">{m.label}</span>
-              <input name={FIELD[m.key]} inputMode="decimal" autoComplete="off" placeholder={m.unit} className={`${kgInput} w-44`} />
-              <span className="text-muted">{m.unit}</span>
-              <span className="text-xs text-muted">
-                {last[i] ? `ostatnio: ${fmtNum(last[i].value, 3)} ${m.unit} (${formatDate(last[i].date)})` : "brak odczytów"}
-              </span>
-            </label>
-          ))}
-          <div>
-            <button type="submit" className="btn-primary">
-              Zapisz stany liczników
-            </button>
-          </div>
-        </form>
+        {meters.length === 0 ? (
+          <p className="card px-5 py-4">Nie ma jeszcze liczników. Administrator dodaje je w Ustawieniach.</p>
+        ) : (
+          <form action={addMeterReadings} className="card grid max-w-3xl gap-4 p-5">
+            <input type="hidden" name="day" value={day} />
+            {meters.map((m) => {
+              const k = meterKind(m.kind);
+              const last = m.readings[0];
+              return (
+                <label key={m.id} className="flex flex-wrap items-center gap-3">
+                  <span className="w-40 text-lg font-medium">
+                    {m.name}
+                    <span className={`block text-xs font-normal ${m.forLaundry ? "text-[#15803d]" : "text-muted"}`}>
+                      {k.label} · {m.forLaundry ? "do pralni" : "inne prace"}
+                    </span>
+                  </span>
+                  <input name={`m_${m.id}`} inputMode="decimal" autoComplete="off" placeholder={k.unit} className={`${kgInput} w-44`} />
+                  <span className="text-muted">{k.unit}</span>
+                  <span className="text-xs text-muted">
+                    {last ? `ostatnio: ${fmtNum(last.value, 3)} ${k.unit} (${formatDate(last.date)})` : "brak odczytów"}
+                  </span>
+                </label>
+              );
+            })}
+            <div>
+              <button type="submit" className="btn-primary">
+                Zapisz stany liczników
+              </button>
+            </div>
+          </form>
+        )}
       </section>
 
       <section>
@@ -94,11 +114,11 @@ export default async function MetersPage({ searchParams }: Props) {
             <table className="w-full text-sm">
               <tbody>
                 {history.map((h) => {
-                  const m = meterOf(h.meter);
+                  const m = meterKind(h.meter.kind);
                   return (
                     <tr key={h.id} className="border-t border-line first:border-t-0">
                       <td className="px-4 py-2">{formatDate(h.date)}</td>
-                      <td className="px-4 py-2 font-medium">{m.label}</td>
+                      <td className="px-4 py-2 font-medium">{h.meter.name}</td>
                       <td className="px-4 py-2 text-right whitespace-nowrap">
                         {fmtNum(h.value, 3)} {m.unit}
                       </td>

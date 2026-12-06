@@ -2,7 +2,8 @@ import { redirect } from "next/navigation";
 
 import { requireLaundrySanokUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { sanokSettings } from "@/lib/sanok/data";
+import type { SanokMeter } from "@/generated/prisma/enums";
+import { METERS, meterKind, sanokSettings } from "@/lib/sanok/data";
 
 import { addListItem, savePrices, updateListItem } from "../actions";
 import { Flash } from "../ui";
@@ -11,12 +12,18 @@ export const dynamic = "force-dynamic";
 
 type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
 
-type Item = { id: string; name: string; active: boolean; price?: number | null };
+type Item = { id: string; name: string; active: boolean; price?: number | null; kind?: SanokMeter; forLaundry?: boolean };
 
 const num = (v: number | null | undefined) => (v === null || v === undefined ? "" : String(v).replace(".", ","));
 
-function ListCard({ kind, title, items, hint }: { kind: "client" | "machine" | "chemical"; title: string; items: Item[]; hint: string }) {
+function ListCard({ kind, title, items, hint }: { kind: "client" | "machine" | "chemical" | "meter"; title: string; items: Item[]; hint: string }) {
   const withPrice = kind === "chemical";
+  const isMeter = kind === "meter";
+  const laundryBox = (checked: boolean) => (
+    <label className="flex items-center gap-1.5 text-sm">
+      <input type="checkbox" name="forLaundry" defaultChecked={checked} className="size-4 accent-accent" /> do pralni
+    </label>
+  );
   return (
     <section className="card p-5">
       <h2 className="mb-1 text-lg font-semibold">{title}</h2>
@@ -25,6 +32,21 @@ function ListCard({ kind, title, items, hint }: { kind: "client" | "machine" | "
         <input type="hidden" name="kind" value={kind} />
         <input name="name" required maxLength={120} placeholder="Nazwa" className="input w-56" />
         {withPrice ? <input name="price" inputMode="decimal" placeholder="Cena opakowania zł" className="input w-44" /> : null}
+        {isMeter ? (
+          <>
+            <select name="meterKind" className="input w-auto" aria-label="Rodzaj licznika" defaultValue="">
+              <option value="" disabled>
+                Rodzaj…
+              </option>
+              {METERS.map((m) => (
+                <option key={m.key} value={m.key}>
+                  {m.label} ({m.unit})
+                </option>
+              ))}
+            </select>
+            {laundryBox(true)}
+          </>
+        ) : null}
         <button type="submit" className="btn-primary">
           Dodaj
         </button>
@@ -41,6 +63,12 @@ function ListCard({ kind, title, items, hint }: { kind: "client" | "machine" | "
                 <input name="name" defaultValue={it.name} required maxLength={120} className="input w-56" aria-label="Nazwa" />
                 {withPrice ? (
                   <input name="price" defaultValue={num(it.price)} inputMode="decimal" placeholder="zł" className="input w-28" aria-label="Cena opakowania (zł)" />
+                ) : null}
+                {isMeter && it.kind ? (
+                  <>
+                    <span className="text-sm text-muted">{meterKind(it.kind).label}</span>
+                    {laundryBox(!!it.forLaundry)}
+                  </>
                 ) : null}
                 <label className="flex items-center gap-1.5 text-sm">
                   <input type="checkbox" name="active" defaultChecked={it.active} className="size-4 accent-accent" /> aktywny
@@ -62,10 +90,14 @@ export default async function SettingsPage({ searchParams }: Props) {
   if (!user.isAdmin) redirect("/pralnia-sanok/przyjecie");
   const search = await searchParams;
 
-  const [clients, machines, chemicals, settings] = await Promise.all([
+  const [clients, machines, chemicals, meters, settings] = await Promise.all([
     prisma.sanokClient.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true, active: true } }),
     prisma.sanokMachine.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true, active: true } }),
     prisma.sanokChemical.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true, active: true, price: true } }),
+    prisma.sanokMeterDevice.findMany({
+      orderBy: [{ kind: "asc" }, { name: "asc" }],
+      select: { id: true, name: true, active: true, kind: true, forLaundry: true },
+    }),
     sanokSettings(),
   ]);
 
@@ -77,9 +109,15 @@ export default async function SettingsPage({ searchParams }: Props) {
         <ListCard kind="client" title="Klienci" items={clients} hint="Nieaktywny klient znika z przyjęcia prania, ale zostaje w raportach." />
         <ListCard kind="machine" title="Pralki" items={machines} hint="Nieaktywna pralka znika z listy pralek." />
         <ListCard kind="chemical" title="Środki chemiczne" items={chemicals} hint="Cena jednego opakowania (zł) – każda wymiana liczy się do kosztu prania." />
+        <ListCard
+          kind="meter"
+          title="Liczniki"
+          items={meters}
+          hint="Np. „Gaz 1”, „Gaz 2”. Do kosztu prania liczą się tylko liczniki zaznaczone „do pralni”; pozostałe są do innych prac."
+        />
         <section className="card p-5">
           <h2 className="mb-1 text-lg font-semibold">Ceny mediów</h2>
-          <p className="mb-3 text-xs text-muted">Do kosztu prania 1 kg. Zużycie liczy się z różnicy stanów liczników w miesiącu.</p>
+          <p className="mb-3 text-xs text-muted">Do kosztu prania 1 kg. Zużycie liczy się z różnicy stanów liczników „do pralni” w miesiącu.</p>
           <form action={savePrices} className="grid gap-3">
             {[
               { name: "gasPrice", label: "Gaz", unit: "zł za m³", value: settings.gasPrice },
