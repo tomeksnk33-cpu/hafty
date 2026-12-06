@@ -18,6 +18,7 @@ export type UserDefaults = {
   isLaundryDriver: boolean;
   canUseTimeclock: boolean;
   canUseAttendance: boolean;
+  canUseLaundrySanok: boolean;
   active: boolean;
 };
 
@@ -32,6 +33,7 @@ export const emptyUser: UserDefaults = {
   isLaundryDriver: false,
   canUseTimeclock: true,
   canUseAttendance: false,
+  canUseLaundrySanok: false,
   active: true,
 };
 
@@ -191,6 +193,12 @@ export function UserForm({
                     label: "Lista Obecności Brzozów",
                     hint: "Głosowe rozpoczynanie i kończenie pracy. Np. telefon lub tablet w zakładzie.",
                     defaultChecked: defaults.canUseAttendance,
+                  },
+                  {
+                    name: "canUseLaundrySanok",
+                    label: "Pralnia Sanok",
+                    hint: "Aplikacja pralni w Sanoku.",
+                    defaultChecked: defaults.canUseLaundrySanok,
                   },
                 ].map((app) => (
                   <tr key={app.name}>

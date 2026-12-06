@@ -38,6 +38,13 @@ const apps = [
     mark: "O",
     markClass: "bg-[#b45309] text-white",
   },
+  {
+    href: "/pralnia-sanok",
+    title: "Pralnia Sanok",
+    description: "Aplikacja pralni w Sanoku.",
+    mark: "S",
+    markClass: "bg-[#7c3aed] text-white",
+  },
 ] as const;
 
 export default async function AppChooserPage() {
@@ -51,6 +58,7 @@ export default async function AppChooserPage() {
     "/pralnia": user.canUseLaundry,
     "/rejestrator": user.canUseTimeclock,
     "/obecnosc": user.canUseAttendance,
+    "/pralnia-sanok": user.canUseLaundrySanok,
   };
   const allowed = apps.filter((app) => access[app.href]);
 

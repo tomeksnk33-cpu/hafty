@@ -148,6 +148,7 @@ export async function saveClientAccount(
           isLaundryDriver: false,
           canUseTimeclock: false,
           canUseAttendance: false,
+          canUseLaundrySanok: false,
         },
       });
     }
