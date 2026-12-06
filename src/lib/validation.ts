@@ -134,6 +134,7 @@ export const userCreateSchema = z.object({
   isLaundryDriver: z.boolean(),
   canUseTimeclock: z.boolean(),
   canUseAttendance: z.boolean(),
+  canUseLaundrySanok: z.boolean(),
 });
 
 export const userUpdateSchema = z.object({
@@ -149,6 +150,7 @@ export const userUpdateSchema = z.object({
   isLaundryDriver: z.boolean(),
   canUseTimeclock: z.boolean(),
   canUseAttendance: z.boolean(),
+  canUseLaundrySanok: z.boolean(),
   active: z.boolean(),
 });
 

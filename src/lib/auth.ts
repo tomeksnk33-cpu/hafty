@@ -36,6 +36,8 @@ export type SessionUser = {
   canUseTimeclock: boolean;
   /** Dostęp do listy obecności Brzozów. */
   canUseAttendance: boolean;
+  /** Dostęp do aplikacji „Pralnia Sanok”. */
+  canUseLaundrySanok: boolean;
   /** Kierownik pralni (lub administrator): klienci, asortyment i grafik pralni, bez cen. */
   canManageLaundry: boolean;
   /** Kierowca pralni (lub administrator): trasa z wydawaniem prania z magazynu. */
@@ -60,6 +62,7 @@ function toSessionUser(user: {
   isLaundryDriver: boolean;
   canUseTimeclock: boolean;
   canUseAttendance: boolean;
+  canUseLaundrySanok: boolean;
   clientId: string | null;
 }): SessionUser {
   if (user.clientId) {
@@ -79,6 +82,7 @@ function toSessionUser(user: {
       canStockLaundry: false,
       canUseTimeclock: false,
       canUseAttendance: false,
+      canUseLaundrySanok: false,
       canManage: false,
       canSeeMoney: false,
     };
@@ -102,6 +106,7 @@ function toSessionUser(user: {
     canStockLaundry: isAdmin || (canUseLaundry && (user.isLaundryManager || !user.isLaundryDriver)),
     canUseTimeclock: isAdmin || user.canUseTimeclock,
     canUseAttendance: isAdmin || user.canUseAttendance,
+    canUseLaundrySanok: isAdmin || user.canUseLaundrySanok,
     canManage: isAdmin || (canUseEmbroidery && user.canManageRealizations),
     canSeeMoney: isAdmin,
   };
@@ -219,6 +224,7 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
       isLaundryDriver: true,
       canUseTimeclock: true,
       canUseAttendance: true,
+      canUseLaundrySanok: true,
       clientId: true,
       active: true,
     },
@@ -255,6 +261,15 @@ export async function requireEmbroideryUser() {
   const user = await requireUser();
 
   if (!user.canUseEmbroidery) redirect("/?brak=hafty");
+
+  return user;
+}
+
+/** Wymaga dostępu do aplikacji „Pralnia Sanok”. Bez niego — powrót do ekranu wyboru aplikacji. */
+export async function requireLaundrySanokUser() {
+  const user = await requireUser();
+
+  if (!user.canUseLaundrySanok) redirect("/?brak=pralnia-sanok");
 
   return user;
 }
