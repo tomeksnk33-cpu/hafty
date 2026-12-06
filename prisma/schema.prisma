@@ -697,3 +697,111 @@ model OrderTemplateLogoPhoto {
 
   @@index([logoId])
 }
+
+// ---------- Pralnia Sanok ----------
+// Prostsza pralnia: przyjęte kilogramy na klienta, pralki (kg dziennie), wymiany
+// środków chemicznych, stany liczników i koszt prania 1 kg w miesiącu.
+
+/// Klient pralni w Sanoku (osobna lista, niezależna od pralni w Brzozowie).
+model SanokClient {
+  id        String        @id @default(cuid())
+  name      String        @unique
+  /// Ukryty klient nie pojawia się przy przyjęciu, zostaje w raportach.
+  active    Boolean       @default(true)
+  createdAt DateTime      @default(now())
+  intakes   SanokIntake[]
+}
+
+/// Przyjęte pranie: kilogramy od klienta danego dnia.
+model SanokIntake {
+  id         String      @id @default(cuid())
+  clientId   String
+  client     SanokClient @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  kg         Float
+  date       DateTime    @db.Date
+  workerName String
+  userId     String?
+  createdAt  DateTime    @default(now())
+
+  @@index([date])
+}
+
+enum SanokMeter {
+  GAS
+  WATER
+  POWER
+}
+
+/// Stan licznika (gaz m³, woda m³, prąd kWh) odczytany danego dnia.
+model SanokMeterReading {
+  id         String     @id @default(cuid())
+  meter      SanokMeter
+  value      Float
+  date       DateTime   @db.Date
+  workerName String
+  createdAt  DateTime   @default(now())
+
+  @@index([meter, date])
+}
+
+/// Dane miesiąca: łączna ilość wypranych kilogramów podana przez pracownika.
+model SanokMonth {
+  /// "RRRR-MM"
+  month     String   @id
+  washedKg  Float?
+  updatedBy String?
+  updatedAt DateTime @updatedAt
+}
+
+/// Środek chemiczny z ceną jednego opakowania (zł).
+model SanokChemical {
+  id        String                @id @default(cuid())
+  name      String                @unique
+  price     Float?
+  active    Boolean               @default(true)
+  createdAt DateTime              @default(now())
+  changes   SanokChemicalChange[]
+}
+
+/// Wymiana środka chemicznego (nowe opakowanie) danego dnia.
+model SanokChemicalChange {
+  id         String        @id @default(cuid())
+  chemicalId String
+  chemical   SanokChemical @relation(fields: [chemicalId], references: [id], onDelete: Cascade)
+  date       DateTime      @db.Date
+  workerName String
+  createdAt  DateTime      @default(now())
+
+  @@index([date])
+}
+
+/// Pralka.
+model SanokMachine {
+  id        String            @id @default(cuid())
+  name      String            @unique
+  active    Boolean           @default(true)
+  createdAt DateTime          @default(now())
+  days      SanokMachineDay[]
+}
+
+/// Kilogramy wyprane w pralce danego dnia (jedna liczba na dzień).
+model SanokMachineDay {
+  id         String       @id @default(cuid())
+  machineId  String
+  machine    SanokMachine @relation(fields: [machineId], references: [id], onDelete: Cascade)
+  date       DateTime     @db.Date
+  kg         Float
+  workerName String
+  updatedAt  DateTime     @updatedAt
+
+  @@unique([machineId, date])
+  @@index([date])
+}
+
+/// Ceny mediów do kosztu prania 1 kg (zł za m³ gazu, m³ wody, kWh prądu). Jeden wiersz, id = 1.
+model SanokSettings {
+  id         Int    @id @default(1)
+  gasPrice   Float?
+  waterPrice Float?
+  powerPrice Float?
+}
