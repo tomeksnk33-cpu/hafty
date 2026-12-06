@@ -732,16 +732,29 @@ enum SanokMeter {
   POWER
 }
 
+/// Licznik (gaz, woda albo prąd). Część liczników jest do innych prac, a do
+/// kosztu prania liczą się tylko zaznaczone „do pralni”.
+model SanokMeterDevice {
+  id         String              @id @default(cuid())
+  name       String              @unique
+  kind       SanokMeter
+  forLaundry Boolean             @default(true)
+  active     Boolean             @default(true)
+  createdAt  DateTime            @default(now())
+  readings   SanokMeterReading[]
+}
+
 /// Stan licznika (gaz m³, woda m³, prąd kWh) odczytany danego dnia.
 model SanokMeterReading {
-  id         String     @id @default(cuid())
-  meter      SanokMeter
+  id         String           @id @default(cuid())
+  meterId    String
+  meter      SanokMeterDevice @relation(fields: [meterId], references: [id], onDelete: Cascade)
   value      Float
-  date       DateTime   @db.Date
+  date       DateTime         @db.Date
   workerName String
-  createdAt  DateTime   @default(now())
+  createdAt  DateTime         @default(now())
 
-  @@index([meter, date])
+  @@index([meterId, date])
 }
 
 /// Dane miesiąca: łączna ilość wypranych kilogramów podana przez pracownika.

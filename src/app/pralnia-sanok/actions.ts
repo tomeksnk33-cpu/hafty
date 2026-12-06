@@ -97,18 +97,17 @@ export async function deleteChemicalChange(formData: FormData) {
 
 // ---------- liczniki i suma miesiąca ----------
 
-const METER_KEYS: Record<string, SanokMeter> = { gas: SanokMeter.GAS, water: SanokMeter.WATER, power: SanokMeter.POWER };
-
 export async function addMeterReadings(formData: FormData) {
   const user = await requireLaundrySanokUser();
   const day = parseDay(formData.get("day"));
+  const meters = await prisma.sanokMeterDevice.findMany({ where: { active: true }, select: { id: true } });
   const data: Prisma.SanokMeterReadingCreateManyInput[] = [];
-  for (const [field, meter] of Object.entries(METER_KEYS)) {
-    const raw = text(formData.get(field));
+  for (const m of meters) {
+    const raw = text(formData.get(`m_${m.id}`));
     if (raw === "") continue;
     const value = parseNumber(raw);
     if (value === null) back("liczniki", { dzien: day, blad: "Stan licznika musi być liczbą." });
-    data.push({ meter, value, date: dayDate(day), workerName: user.name });
+    data.push({ meterId: m.id, value, date: dayDate(day), workerName: user.name });
   }
   if (!data.length) back("liczniki", { dzien: day, blad: "Wpisz stan przynajmniej jednego licznika." });
 
@@ -140,9 +139,11 @@ export async function saveMonthKg(formData: FormData) {
 
 // ---------- ustawienia (administrator) ----------
 
-type ListKind = "client" | "machine" | "chemical";
+type ListKind = "client" | "machine" | "chemical" | "meter";
 const listKind = (v: FormDataEntryValue | null): ListKind | null =>
-  v === "client" || v === "machine" || v === "chemical" ? v : null;
+  v === "client" || v === "machine" || v === "chemical" || v === "meter" ? v : null;
+const meterKindOf = (v: FormDataEntryValue | null): SanokMeter | null =>
+  v === SanokMeter.GAS || v === SanokMeter.WATER || v === SanokMeter.POWER ? v : null;
 
 function isDuplicate(error: unknown) {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
@@ -157,7 +158,11 @@ export async function addListItem(formData: FormData) {
   try {
     if (kind === "client") await prisma.sanokClient.create({ data: { name } });
     else if (kind === "machine") await prisma.sanokMachine.create({ data: { name } });
-    else await prisma.sanokChemical.create({ data: { name, price } });
+    else if (kind === "meter") {
+      const meterKind = meterKindOf(formData.get("meterKind"));
+      if (!meterKind) back("ustawienia", { blad: "Wybierz rodzaj licznika." });
+      await prisma.sanokMeterDevice.create({ data: { name, kind: meterKind, forLaundry: formData.get("forLaundry") === "on" } });
+    } else await prisma.sanokChemical.create({ data: { name, price } });
   } catch (error) {
     if (isDuplicate(error)) back("ustawienia", { blad: `„${name}” już jest na liście.` });
     throw error;
@@ -175,7 +180,9 @@ export async function updateListItem(formData: FormData) {
   try {
     if (kind === "client") await prisma.sanokClient.update({ where: { id }, data: { name, active } });
     else if (kind === "machine") await prisma.sanokMachine.update({ where: { id }, data: { name, active } });
-    else {
+    else if (kind === "meter") {
+      await prisma.sanokMeterDevice.update({ where: { id }, data: { name, active, forLaundry: formData.get("forLaundry") === "on" } });
+    } else {
       const raw = text(formData.get("price"));
       const price = raw === "" ? null : parseNumber(raw);
       if (raw !== "" && price === null) back("ustawienia", { blad: "Cena musi być liczbą." });

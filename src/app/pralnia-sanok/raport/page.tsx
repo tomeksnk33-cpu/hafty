@@ -94,6 +94,7 @@ export default async function ReportPage({ searchParams }: Props) {
 
         <div>
           <h2 className="mb-2 text-lg font-semibold">Liczniki</h2>
+          {r.meters.length === 0 ? <p className="text-sm text-muted">Brak liczników.</p> : null}
           <table className="w-full text-sm">
             <thead className="text-muted print:text-black">
               <tr className="border-b border-line">
@@ -106,7 +107,12 @@ export default async function ReportPage({ searchParams }: Props) {
             <tbody>
               {r.meters.map((m) => (
                 <tr key={m.key} className="border-b border-line">
-                  <td className={`${td} font-medium`}>{m.label}</td>
+                  <td className={`${td} font-medium`}>
+                    {m.name}
+                    <span className="block text-xs font-normal text-muted">
+                      {m.kindLabel} · {m.forLaundry ? "do pralni" : "inne prace (bez kosztu)"}
+                    </span>
+                  </td>
                   <td className={`${td} text-right`}>
                     {m.start ? fmtNum(m.start.value, 3) : "—"}
                     {m.start ? <span className="block text-xs text-muted">{formatDate(m.start.date)}</span> : null}
@@ -147,10 +153,10 @@ export default async function ReportPage({ searchParams }: Props) {
           <h2 className="mb-2 text-lg font-semibold">Koszt prania 1 kg</h2>
           <table className="w-full text-sm">
             <tbody>
-              {r.meters.map((m) => (
+              {r.laundryMeters.map((m) => (
                 <tr key={m.key} className="border-b border-line">
                   <td className={td}>
-                    {m.label}
+                    {m.name}
                     {m.used !== null && m.price !== null ? (
                       <span className="text-muted">
                         {" "}

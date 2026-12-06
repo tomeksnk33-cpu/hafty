@@ -11,6 +11,8 @@ export const METERS = [
   { key: SanokMeter.POWER, label: "Prąd", unit: "kWh", price: "powerPrice" },
 ] as const;
 
+export const meterKind = (kind: SanokMeter) => METERS.find((m) => m.key === kind)!;
+
 /** Liczba wpisana z przecinkiem albo kropką ("12,5"); null, gdy to nie liczba ≥ 0. */
 export function parseNumber(value: FormDataEntryValue | null): number | null {
   const text = typeof value === "string" ? value.replace(/\s/g, "").replace(",", ".") : "";
@@ -84,29 +86,43 @@ export async function monthReport(range: MonthRange) {
     .filter((m) => m.days > 0);
   const machinesKg = r2(machineRows.reduce((s, m) => s + m.kg, 0));
 
-  const meters = await Promise.all(
-    METERS.map(async (m) => {
-      const [before, first, last] = await Promise.all([
-        prisma.sanokMeterReading.findFirst({
-          where: { meter: m.key, date: { lt: range.start } },
-          orderBy: [{ date: "desc" }, { createdAt: "desc" }],
-        }),
-        prisma.sanokMeterReading.findFirst({ where: { meter: m.key, date: inMonth }, orderBy: [{ date: "asc" }, { createdAt: "asc" }] }),
-        prisma.sanokMeterReading.findFirst({ where: { meter: m.key, date: inMonth }, orderBy: [{ date: "desc" }, { createdAt: "desc" }] }),
-      ]);
-      const start = before ?? first;
-      const used = start && last && last.id !== start.id ? r2(last.value - start.value) : null;
-      const price = settings[m.price];
-      return {
-        ...m,
-        start: start ? { value: start.value, date: start.date } : null,
-        end: last ? { value: last.value, date: last.date } : null,
-        used,
-        price,
-        cost: used !== null && price !== null ? r2(used * price) : null,
-      };
-    }),
-  );
+  // każdy licznik osobno; do kosztu tylko liczniki zaznaczone „do pralni”
+  const devices = await prisma.sanokMeterDevice.findMany({
+    orderBy: [{ kind: "asc" }, { name: "asc" }],
+    select: { id: true, name: true, kind: true, forLaundry: true, active: true },
+  });
+  const meters = (
+    await Promise.all(
+      devices.map(async (d) => {
+        const [before, first, last] = await Promise.all([
+          prisma.sanokMeterReading.findFirst({
+            where: { meterId: d.id, date: { lt: range.start } },
+            orderBy: [{ date: "desc" }, { createdAt: "desc" }],
+          }),
+          prisma.sanokMeterReading.findFirst({ where: { meterId: d.id, date: inMonth }, orderBy: [{ date: "asc" }, { createdAt: "asc" }] }),
+          prisma.sanokMeterReading.findFirst({ where: { meterId: d.id, date: inMonth }, orderBy: [{ date: "desc" }, { createdAt: "desc" }] }),
+        ]);
+        const k = meterKind(d.kind);
+        const start = before ?? first;
+        const used = start && last && last.id !== start.id ? r2(last.value - start.value) : null;
+        const price = settings[k.price];
+        return {
+          key: d.id,
+          name: d.name,
+          kindLabel: k.label,
+          unit: k.unit,
+          forLaundry: d.forLaundry,
+          hasReadings: !!(before || last),
+          start: start ? { value: start.value, date: start.date } : null,
+          end: last ? { value: last.value, date: last.date } : null,
+          used,
+          price,
+          cost: d.forLaundry && used !== null && price !== null ? r2(used * price) : null,
+        };
+      }),
+    )
+  ).filter((m) => m.hasReadings || devices.find((d) => d.id === m.key)?.active);
+  const laundryMeters = meters.filter((m) => m.forLaundry);
 
   const chemicalRows = chemicals
     .map((c) => {
@@ -120,12 +136,12 @@ export async function monthReport(range: MonthRange) {
   const kgForCost = washedKg ?? (machinesKg > 0 ? machinesKg : clientsKg);
   const kgSource = washedKg !== null ? "podana suma miesiąca" : machinesKg > 0 ? "suma z pralek" : "suma przyjęć od klientów";
 
-  const mediaCost = r2(meters.reduce((s, m) => s + (m.cost ?? 0), 0));
+  const mediaCost = r2(laundryMeters.reduce((s, m) => s + (m.cost ?? 0), 0));
   const chemicalCost = r2(chemicalRows.reduce((s, c) => s + (c.cost ?? 0), 0));
   const totalCost = r2(mediaCost + chemicalCost);
   const missing = [
-    ...meters.filter((m) => m.used === null).map((m) => `${m.label}: za mało odczytów licznika`),
-    ...meters.filter((m) => m.used !== null && m.price === null).map((m) => `${m.label}: brak ceny`),
+    ...laundryMeters.filter((m) => m.used === null).map((m) => `${m.name}: za mało odczytów licznika`),
+    ...laundryMeters.filter((m) => m.used !== null && m.price === null).map((m) => `${m.kindLabel}: brak ceny`),
     ...chemicalRows.filter((c) => c.price === null).map((c) => `${c.name}: brak ceny`),
   ];
 
@@ -138,6 +154,7 @@ export async function monthReport(range: MonthRange) {
     kgForCost,
     kgSource,
     meters,
+    laundryMeters,
     chemicalRows,
     mediaCost,
     chemicalCost,
