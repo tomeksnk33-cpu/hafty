@@ -63,7 +63,7 @@ export async function monthReport(range: MonthRange) {
     prisma.sanokClient.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } }),
     prisma.sanokIntake.groupBy({ by: ["clientId"], where: { date: inMonth }, _sum: { kg: true }, _count: true }),
     prisma.sanokMachine.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } }),
-    prisma.sanokMachineDay.groupBy({ by: ["machineId"], where: { date: inMonth }, _sum: { kg: true }, _count: true }),
+    prisma.sanokMachineLoad.groupBy({ by: ["machineId"], where: { date: inMonth }, _sum: { kg: true }, _count: true }),
     prisma.sanokMonth.findUnique({ where: { month: range.key } }),
     prisma.sanokChemical.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true, price: true } }),
     prisma.sanokChemicalChange.groupBy({ by: ["chemicalId"], where: { date: inMonth }, _count: true }),
@@ -81,10 +81,23 @@ export async function monthReport(range: MonthRange) {
   const machineRows = machines
     .map((m) => {
       const g = machineDays.find((d) => d.machineId === m.id);
-      return { name: m.name, kg: r2(g?._sum.kg ?? 0), days: g?._count ?? 0 };
+      return { name: m.name, kg: r2(g?._sum.kg ?? 0), loads: g?._count ?? 0 };
     })
-    .filter((m) => m.days > 0);
+    .filter((m) => m.loads > 0);
   const machinesKg = r2(machineRows.reduce((s, m) => s + m.kg, 0));
+
+  // wsady według programu chemicznego
+  const [programs, byProgram] = await Promise.all([
+    prisma.sanokProgram.findMany({ select: { id: true, name: true } }),
+    prisma.sanokMachineLoad.groupBy({ by: ["programId"], where: { date: inMonth }, _sum: { kg: true }, _count: true }),
+  ]);
+  const programRows = byProgram
+    .map((g) => ({
+      name: programs.find((p) => p.id === g.programId)?.name ?? "bez programu",
+      kg: r2(g._sum.kg ?? 0),
+      loads: g._count,
+    }))
+    .sort((a, b) => b.kg - a.kg);
 
   // każdy licznik osobno; do kosztu tylko liczniki zaznaczone „do pralni”
   const devices = await prisma.sanokMeterDevice.findMany({
@@ -150,6 +163,7 @@ export async function monthReport(range: MonthRange) {
     clientsKg,
     machineRows,
     machinesKg,
+    programRows,
     washedKg,
     kgForCost,
     kgSource,

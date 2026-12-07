@@ -1,18 +1,16 @@
-import Link from "next/link";
-
 import { requireLaundrySanokUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { dayDate, fmtNum, parseDay, r2 } from "@/lib/sanok/data";
 
-import { addIntake, deleteIntake } from "../actions";
-import { DayNav, Flash, kgInput } from "../ui";
+import { addClient, addIntake, deleteIntake } from "../actions";
+import { DayNav, Flash, kgInput, tile, tileBtn } from "../ui";
 
 export const dynamic = "force-dynamic";
 
 type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
 
 export default async function IntakePage({ searchParams }: Props) {
-  const user = await requireLaundrySanokUser();
+  await requireLaundrySanokUser();
   const search = await searchParams;
   const day = parseDay(search.dzien);
 
@@ -34,49 +32,35 @@ export default async function IntakePage({ searchParams }: Props) {
       <Flash search={search} />
       <DayNav day={day} path="/pralnia-sanok/przyjecie" />
 
+      <form action={addClient} className="mb-6 flex flex-col gap-2 sm:flex-row sm:items-center">
+        <input type="hidden" name="day" value={day} />
+        <input name="name" required maxLength={120} placeholder="Nazwa nowego klienta" className="input h-12 sm:w-72" aria-label="Nazwa nowego klienta" />
+        <button type="submit" className="btn-secondary h-12">
+          + Dodaj klienta
+        </button>
+      </form>
+
       {clients.length === 0 ? (
-        <p className="card px-5 py-4">
-          Nie ma jeszcze klientów.{" "}
-          {user.isAdmin ? (
-            <Link href="/pralnia-sanok/ustawienia" className="text-accent hover:underline">
-              Dodaj klientów w Ustawieniach.
-            </Link>
-          ) : (
-            "Poproś administratora o dodanie klientów."
-          )}
-        </p>
+        <p className="card px-5 py-4">Nie ma jeszcze klientów. Dodaj pierwszego klienta powyżej.</p>
       ) : (
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
-          <div className="card overflow-hidden">
-            <table className="w-full">
-              <thead className="bg-paper text-left text-sm text-muted">
-                <tr>
-                  <th className="px-4 py-2 font-medium">Klient</th>
-                  <th className="px-4 py-2 text-right font-medium">Tego dnia</th>
-                  <th className="px-4 py-2 font-medium">Przyjęto (kg)</th>
-                </tr>
-              </thead>
-              <tbody>
-                {clients.map((c) => (
-                  <tr key={c.id} className="border-t border-line">
-                    <td className="px-4 py-2 text-lg font-medium">{c.name}</td>
-                    <td className="px-4 py-2 text-right whitespace-nowrap text-muted">
-                      {sumOf(c.id) ? `${fmtNum(sumOf(c.id))} kg` : ""}
-                    </td>
-                    <td className="px-4 py-2">
-                      <form action={addIntake} className="flex items-center gap-2">
-                        <input type="hidden" name="day" value={day} />
-                        <input type="hidden" name="clientId" value={c.id} />
-                        <input name="kg" inputMode="decimal" autoComplete="off" placeholder="kg" className={kgInput} aria-label={`Kilogramy: ${c.name}`} />
-                        <button type="submit" className="btn-primary">
-                          Zapisz
-                        </button>
-                      </form>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+        <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {clients.map((c) => (
+              <form key={c.id} action={addIntake} className={tile}>
+                <input type="hidden" name="day" value={day} />
+                <input type="hidden" name="clientId" value={c.id} />
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="text-xl font-semibold">{c.name}</span>
+                  {sumOf(c.id) ? <span className="text-sm whitespace-nowrap text-muted">dziś {fmtNum(sumOf(c.id))} kg</span> : null}
+                </div>
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <input name="kg" inputMode="decimal" autoComplete="off" placeholder="kg" className={kgInput} aria-label={`Kilogramy: ${c.name}`} />
+                  <button type="submit" className={tileBtn}>
+                    Zapisz
+                  </button>
+                </div>
+              </form>
+            ))}
           </div>
 
           <div className="card p-4">
@@ -96,7 +80,7 @@ export default async function IntakePage({ searchParams }: Props) {
                     <form action={deleteIntake}>
                       <input type="hidden" name="id" value={e.id} />
                       <input type="hidden" name="day" value={day} />
-                      <button type="submit" className="btn-danger px-3 py-1">
+                      <button type="submit" className="btn-danger h-11 px-4">
                         Usuń
                       </button>
                     </form>

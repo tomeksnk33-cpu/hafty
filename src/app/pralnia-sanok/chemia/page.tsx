@@ -4,7 +4,7 @@ import { formatDate } from "@/lib/format";
 import { parseDay } from "@/lib/sanok/data";
 
 import { addChemicalChange, deleteChemicalChange } from "../actions";
-import { DayNav, Flash } from "../ui";
+import { DayNav, Flash, tile, tileBtn } from "../ui";
 
 export const dynamic = "force-dynamic";
 
@@ -37,34 +37,19 @@ export default async function ChemicalsPage({ searchParams }: Props) {
       {chemicals.length === 0 ? (
         <p className="card px-5 py-4">Nie ma jeszcze środków chemicznych. Administrator dodaje je w Ustawieniach.</p>
       ) : (
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
-          <div className="card overflow-hidden">
-            <table className="w-full">
-              <thead className="bg-paper text-left text-sm text-muted">
-                <tr>
-                  <th className="px-4 py-2 font-medium">Środek</th>
-                  <th className="px-4 py-2 font-medium">Ostatnia wymiana</th>
-                  <th className="px-4 py-2" />
-                </tr>
-              </thead>
-              <tbody>
-                {chemicals.map((c) => (
-                  <tr key={c.id} className="border-t border-line">
-                    <td className="px-4 py-2 text-lg font-medium">{c.name}</td>
-                    <td className="px-4 py-2 text-muted">{c.changes[0] ? formatDate(c.changes[0].date) : "—"}</td>
-                    <td className="px-4 py-2 text-right">
-                      <form action={addChemicalChange}>
-                        <input type="hidden" name="day" value={day} />
-                        <input type="hidden" name="chemicalId" value={c.id} />
-                        <button type="submit" className="btn-primary">
-                          Wymieniono
-                        </button>
-                      </form>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+        <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {chemicals.map((c) => (
+              <form key={c.id} action={addChemicalChange} className={tile}>
+                <input type="hidden" name="day" value={day} />
+                <input type="hidden" name="chemicalId" value={c.id} />
+                <span className="text-xl font-semibold">{c.name}</span>
+                <span className="text-sm text-muted">Ostatnia wymiana: {c.changes[0] ? formatDate(c.changes[0].date) : "—"}</span>
+                <button type="submit" className={`${tileBtn} sm:w-full`}>
+                  Wymieniono
+                </button>
+              </form>
+            ))}
           </div>
           <div className="card p-4">
             <h2 className="mb-2 font-semibold">Ostatnie wymiany</h2>
@@ -83,7 +68,7 @@ export default async function ChemicalsPage({ searchParams }: Props) {
                     <form action={deleteChemicalChange}>
                       <input type="hidden" name="id" value={h.id} />
                       <input type="hidden" name="day" value={day} />
-                      <button type="submit" className="btn-danger px-3 py-1">
+                      <button type="submit" className="btn-danger h-11 px-4">
                         Usuń
                       </button>
                     </form>

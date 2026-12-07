@@ -793,22 +793,32 @@ model SanokMachine {
   id        String            @id @default(cuid())
   name      String            @unique
   active    Boolean           @default(true)
-  createdAt DateTime          @default(now())
-  days      SanokMachineDay[]
+  createdAt DateTime           @default(now())
+  loads     SanokMachineLoad[]
 }
 
-/// Kilogramy wyprane w pralce danego dnia (jedna liczba na dzień).
-model SanokMachineDay {
-  id         String       @id @default(cuid())
+/// Wsad pralki: kilogramy i program chemiczny, z czasem wpisu. Dziennie może ich być wiele.
+model SanokMachineLoad {
+  id         String        @id @default(cuid())
   machineId  String
-  machine    SanokMachine @relation(fields: [machineId], references: [id], onDelete: Cascade)
-  date       DateTime     @db.Date
+  machine    SanokMachine  @relation(fields: [machineId], references: [id], onDelete: Cascade)
+  programId  String?
+  program    SanokProgram? @relation(fields: [programId], references: [id], onDelete: SetNull)
+  date       DateTime      @db.Date
   kg         Float
   workerName String
-  updatedAt  DateTime     @updatedAt
+  createdAt  DateTime      @default(now())
 
-  @@unique([machineId, date])
   @@index([date])
+}
+
+/// Program chemiczny wybierany przy wsadzie pralki.
+model SanokProgram {
+  id        String             @id @default(cuid())
+  name      String             @unique
+  active    Boolean            @default(true)
+  createdAt DateTime           @default(now())
+  loads     SanokMachineLoad[]
 }
 
 /// Ceny mediów do kosztu prania 1 kg (zł za m³ gazu, m³ wody, kWh prądu). Jeden wiersz, id = 1.
