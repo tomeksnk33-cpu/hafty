@@ -33,19 +33,22 @@ const shift = (day: string, n: number) => {
 export function DayNav({ day, path }: { day: string; path: string }) {
   return (
     <form method="get" action={path} className="mb-6 flex flex-wrap items-center gap-2">
-      <Link href={`${path}?dzien=${shift(day, -1)}`} className="btn-secondary px-3" aria-label="Poprzedni dzień">
+      <Link href={`${path}?dzien=${shift(day, -1)}`} className="btn-secondary h-12 px-4 text-lg" aria-label="Poprzedni dzień">
         ←
       </Link>
-      <input type="date" name="dzien" defaultValue={day} className="input w-auto" aria-label="Dzień" />
-      <button type="submit" className="btn-secondary">
+      <input type="date" name="dzien" defaultValue={day} className="input h-12 w-auto" aria-label="Dzień" />
+      <button type="submit" className="btn-secondary h-12">
         Pokaż
       </button>
-      <Link href={`${path}?dzien=${shift(day, 1)}`} className="btn-secondary px-3" aria-label="Następny dzień">
+      <Link href={`${path}?dzien=${shift(day, 1)}`} className="btn-secondary h-12 px-4 text-lg" aria-label="Następny dzień">
         →
       </Link>
-      <span className="ml-2 font-medium">{formatDate(dayDate(day))}</span>
+      <span className="w-full font-medium sm:ml-2 sm:w-auto">{formatDate(dayDate(day))}</span>
     </form>
   );
 }
 
-export const kgInput = "input w-32 text-right text-lg";
+export const kgInput = "input h-14 w-full text-right text-2xl sm:w-36";
+/** Kafelek: duża karta wygodna do dotknięcia na telefonie. */
+export const tile = "card flex flex-col gap-3 p-4";
+export const tileBtn = "btn-primary h-14 w-full text-lg sm:w-auto";

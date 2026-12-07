@@ -4,7 +4,7 @@ import { plural } from "@/lib/format";
 import { dayDate, fmtNum, parseDay, r2 } from "@/lib/sanok/data";
 
 import { addMachineLoad, deleteMachineLoad } from "../actions";
-import { DayNav, Flash, kgInput } from "../ui";
+import { DayNav, Flash, kgInput, tile, tileBtn } from "../ui";
 
 export const dynamic = "force-dynamic";
 
@@ -48,50 +48,36 @@ export default async function MachinesPage({ searchParams }: Props) {
       {machines.length === 0 ? (
         <p className="card px-5 py-4">Nie ma jeszcze pralek. Administrator dodaje je w Ustawieniach.</p>
       ) : (
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]">
-          <div className="card overflow-hidden">
-            <table className="w-full">
-              <thead className="bg-paper text-left text-sm text-muted">
-                <tr>
-                  <th className="px-4 py-2 font-medium">Pralka</th>
-                  <th className="px-4 py-2 font-medium">Nowy wsad</th>
-                </tr>
-              </thead>
-              <tbody>
-                {machines.map((m) => {
-                  const list = ofMachine(m.id);
-                  const kg = r2(list.reduce((s, l) => s + l.kg, 0));
-                  return (
-                    <tr key={m.id} className="border-t border-line">
-                      <td className="px-4 py-3 align-top text-lg font-medium">
-                        {m.name}
-                        <span className="block text-xs font-normal text-muted">
-                          {list.length ? `${list.length} ${plural(list.length, "wsad", "wsady", "wsadów")} · ${fmtNum(kg)} kg` : "brak wsadów"}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3">
-                        <form action={addMachineLoad} className="flex flex-wrap items-center gap-2">
-                          <input type="hidden" name="day" value={day} />
-                          <input type="hidden" name="machineId" value={m.id} />
-                          <input name="kg" inputMode="decimal" autoComplete="off" placeholder="kg" className={kgInput} aria-label={`Kilogramy: ${m.name}`} />
-                          <select name="programId" defaultValue="" className="input w-auto text-lg" aria-label={`Program: ${m.name}`}>
-                            <option value="">— program —</option>
-                            {programs.map((p) => (
-                              <option key={p.id} value={p.id}>
-                                {p.name}
-                              </option>
-                            ))}
-                          </select>
-                          <button type="submit" className="btn-primary">
-                            Zapisz wsad
-                          </button>
-                        </form>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+        <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            {machines.map((m) => {
+              const list = ofMachine(m.id);
+              const kg = r2(list.reduce((s, l) => s + l.kg, 0));
+              return (
+                <form key={m.id} action={addMachineLoad} className={tile}>
+                  <input type="hidden" name="day" value={day} />
+                  <input type="hidden" name="machineId" value={m.id} />
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="text-xl font-semibold">{m.name}</span>
+                    <span className="text-sm whitespace-nowrap text-muted">
+                      {list.length ? `${list.length} ${plural(list.length, "wsad", "wsady", "wsadów")} · ${fmtNum(kg)} kg` : "brak wsadów"}
+                    </span>
+                  </div>
+                  <input name="kg" inputMode="decimal" autoComplete="off" placeholder="kg" className={`${kgInput} sm:w-full`} aria-label={`Kilogramy: ${m.name}`} />
+                  <select name="programId" defaultValue="" className="input h-14 text-lg" aria-label={`Program: ${m.name}`}>
+                    <option value="">— program chemiczny —</option>
+                    {programs.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                  <button type="submit" className={`${tileBtn} sm:w-full`}>
+                    Zapisz wsad
+                  </button>
+                </form>
+              );
+            })}
           </div>
 
           <div className="card p-4">
@@ -111,7 +97,7 @@ export default async function MachinesPage({ searchParams }: Props) {
                     <form action={deleteMachineLoad}>
                       <input type="hidden" name="id" value={l.id} />
                       <input type="hidden" name="day" value={day} />
-                      <button type="submit" className="btn-danger px-3 py-1">
+                      <button type="submit" className="btn-danger h-11 px-4">
                         Usuń
                       </button>
                     </form>

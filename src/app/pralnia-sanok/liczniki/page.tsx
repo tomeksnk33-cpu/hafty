@@ -56,15 +56,15 @@ export default async function MetersPage({ searchParams }: Props) {
               const k = meterKind(m.kind);
               const last = m.readings[0];
               return (
-                <label key={m.id} className="flex flex-wrap items-center gap-3">
-                  <span className="w-40 text-lg font-medium">
+                <label key={m.id} className="flex flex-col gap-2 border-b border-line pb-4 last:border-b-0 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3 sm:border-0 sm:pb-0">
+                  <span className="text-lg font-medium sm:w-40">
                     {m.name}
                     <span className={`block text-xs font-normal ${m.forLaundry ? "text-[#15803d]" : "text-muted"}`}>
                       {k.label} · {m.forLaundry ? "do pralni" : "inne prace"}
                     </span>
                   </span>
-                  <input name={`m_${m.id}`} inputMode="decimal" autoComplete="off" placeholder={k.unit} className={`${kgInput} w-44`} />
-                  <span className="text-muted">{k.unit}</span>
+                  <input name={`m_${m.id}`} inputMode="decimal" autoComplete="off" placeholder={k.unit} className={`${kgInput} sm:w-44`} />
+                  <span className="hidden text-muted sm:inline">{k.unit}</span>
                   <span className="text-xs text-muted">
                     {last ? `ostatnio: ${fmtNum(last.value, 3)} ${k.unit} (${formatDate(last.date)})` : "brak odczytów"}
                   </span>
@@ -72,7 +72,7 @@ export default async function MetersPage({ searchParams }: Props) {
               );
             })}
             <div>
-              <button type="submit" className="btn-primary">
+              <button type="submit" className="btn-primary h-14 w-full text-lg sm:w-auto">
                 Zapisz stany liczników
               </button>
             </div>
@@ -83,7 +83,7 @@ export default async function MetersPage({ searchParams }: Props) {
       <section>
         <h2 className="mb-3 text-xl font-semibold">Łączna ilość wypranych kilogramów w miesiącu</h2>
         <MonthNav range={range} basePath="/pralnia-sanok/liczniki" />
-        <form action={saveMonthKg} className="card flex max-w-2xl flex-wrap items-center gap-3 p-5">
+        <form action={saveMonthKg} className="card flex max-w-2xl flex-col gap-3 p-5 sm:flex-row sm:flex-wrap sm:items-center">
           <input type="hidden" name="month" value={range.key} />
           <span className="text-lg font-medium capitalize">
             {monthName(range.month)} {range.year}
@@ -95,10 +95,10 @@ export default async function MetersPage({ searchParams }: Props) {
             autoComplete="off"
             defaultValue={month?.washedKg != null ? String(month.washedKg).replace(".", ",") : ""}
             placeholder="kg"
-            className={`${kgInput} w-44`}
+            className={`${kgInput} sm:w-44`}
           />
-          <span className="text-muted">kg</span>
-          <button type="submit" className="btn-primary">
+          <span className="hidden text-muted sm:inline">kg</span>
+          <button type="submit" className="btn-primary h-14 text-lg">
             Zapisz
           </button>
           {month?.updatedBy ? <span className="text-xs text-muted">wpisał(a) {month.updatedBy}</span> : null}
@@ -127,7 +127,7 @@ export default async function MetersPage({ searchParams }: Props) {
                         <form action={deleteMeterReading}>
                           <input type="hidden" name="id" value={h.id} />
                           <input type="hidden" name="day" value={day} />
-                          <button type="submit" className="btn-danger px-3 py-1">
+                          <button type="submit" className="btn-danger h-11 px-4">
                             Usuń
                           </button>
                         </form>
