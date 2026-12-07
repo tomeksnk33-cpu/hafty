@@ -75,7 +75,7 @@ export default async function ReportPage({ searchParams }: Props) {
               {r.machineRows.map((m) => (
                 <tr key={m.name} className="border-b border-line">
                   <td className={td}>
-                    {m.name} <span className="text-muted">({m.days} {plural(m.days, "dzień", "dni", "dni")})</span>
+                    {m.name} <span className="text-muted">({m.loads} {plural(m.loads, "wsad", "wsady", "wsadów")})</span>
                   </td>
                   <td className={`${td} text-right`}>{fmtNum(m.kg)} kg</td>
                 </tr>
@@ -90,6 +90,25 @@ export default async function ReportPage({ searchParams }: Props) {
               </tr>
             </tbody>
           </table>
+
+          {r.programRows.length ? (
+            <>
+              <h2 className="mt-4 mb-2 text-lg font-semibold">Programy chemiczne</h2>
+              <table className="w-full text-sm">
+                <tbody>
+                  {r.programRows.map((p) => (
+                    <tr key={p.name} className="border-b border-line">
+                      <td className={td}>{p.name}</td>
+                      <td className={`${td} text-right`}>
+                        {p.loads} {plural(p.loads, "wsad", "wsady", "wsadów")}
+                      </td>
+                      <td className={`${td} text-right`}>{fmtNum(p.kg)} kg</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
+          ) : null}
         </div>
 
         <div>

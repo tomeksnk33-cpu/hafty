@@ -16,7 +16,7 @@ type Item = { id: string; name: string; active: boolean; price?: number | null; 
 
 const num = (v: number | null | undefined) => (v === null || v === undefined ? "" : String(v).replace(".", ","));
 
-function ListCard({ kind, title, items, hint }: { kind: "client" | "machine" | "chemical" | "meter"; title: string; items: Item[]; hint: string }) {
+function ListCard({ kind, title, items, hint }: { kind: "client" | "machine" | "chemical" | "meter" | "program"; title: string; items: Item[]; hint: string }) {
   const withPrice = kind === "chemical";
   const isMeter = kind === "meter";
   const laundryBox = (checked: boolean) => (
@@ -90,7 +90,7 @@ export default async function SettingsPage({ searchParams }: Props) {
   if (!user.isAdmin) redirect("/pralnia-sanok/przyjecie");
   const search = await searchParams;
 
-  const [clients, machines, chemicals, meters, settings] = await Promise.all([
+  const [clients, machines, chemicals, meters, programs, settings] = await Promise.all([
     prisma.sanokClient.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true, active: true } }),
     prisma.sanokMachine.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true, active: true } }),
     prisma.sanokChemical.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true, active: true, price: true } }),
@@ -98,6 +98,7 @@ export default async function SettingsPage({ searchParams }: Props) {
       orderBy: [{ kind: "asc" }, { name: "asc" }],
       select: { id: true, name: true, active: true, kind: true, forLaundry: true },
     }),
+    prisma.sanokProgram.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true, active: true } }),
     sanokSettings(),
   ]);
 
@@ -106,8 +107,9 @@ export default async function SettingsPage({ searchParams }: Props) {
       <h1 className="mb-4 text-2xl font-semibold tracking-tight">Ustawienia Pralni Sanok</h1>
       <Flash search={search} />
       <div className="grid gap-6 lg:grid-cols-2">
-        <ListCard kind="client" title="Klienci" items={clients} hint="Nieaktywny klient znika z przyjęcia prania, ale zostaje w raportach." />
+        <ListCard kind="client" title="Klienci" items={clients} hint="Pracownicy też mogą dodawać klientów (w Przyjęciu prania). Nieaktywny klient znika z przyjęcia prania, ale zostaje w raportach." />
         <ListCard kind="machine" title="Pralki" items={machines} hint="Nieaktywna pralka znika z listy pralek." />
+        <ListCard kind="program" title="Programy chemiczne" items={programs} hint="Wybierane przy wsadzie pralki. Nieaktywny program znika z listy wyboru." />
         <ListCard kind="chemical" title="Środki chemiczne" items={chemicals} hint="Cena jednego opakowania (zł) – każda wymiana liczy się do kosztu prania." />
         <ListCard
           kind="meter"

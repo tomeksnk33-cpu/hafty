@@ -46,6 +46,23 @@ export async function addIntake(formData: FormData) {
   back("przyjecie", { dzien: day, ok: `${client.name}: ${String(r2(kg)).replace(".", ",")} kg` });
 }
 
+/** Nowy klient dodany przez pracownika przy przyjęciu prania (zmiany i ukrywanie: administrator). */
+export async function addClient(formData: FormData) {
+  await requireLaundrySanokUser();
+  const day = parseDay(formData.get("day"));
+  const name = text(formData.get("name"));
+  if (!name) back("przyjecie", { dzien: day, blad: "Podaj nazwę klienta." });
+  try {
+    await prisma.sanokClient.create({ data: { name } });
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      back("przyjecie", { dzien: day, blad: `Klient „${name}” już jest na liście.` });
+    }
+    throw error;
+  }
+  back("przyjecie", { dzien: day, ok: `Dodano klienta: ${name}` });
+}
+
 export async function deleteIntake(formData: FormData) {
   await requireLaundrySanokUser();
   const day = parseDay(formData.get("day"));
@@ -55,25 +72,31 @@ export async function deleteIntake(formData: FormData) {
 
 // ---------- pralki ----------
 
-export async function saveMachineDay(formData: FormData) {
+export async function addMachineLoad(formData: FormData) {
   const user = await requireLaundrySanokUser();
   const day = parseDay(formData.get("day"));
   const machineId = text(formData.get("machineId"), 64);
-  const raw = text(formData.get("kg"));
-  if (raw === "") {
-    // puste pole usuwa wpis tego dnia
-    await prisma.sanokMachineDay.deleteMany({ where: { machineId, date: dayDate(day) } });
-    back("pralki", { dzien: day });
-  }
-  const kg = parseNumber(raw);
-  if (!machineId || kg === null) back("pralki", { dzien: day, blad: "Wpisz liczbę kilogramów." });
+  const programId = text(formData.get("programId"), 64) || null;
+  const kg = parseNumber(formData.get("kg"));
+  if (!machineId || kg === null || kg <= 0) back("pralki", { dzien: day, blad: "Wpisz ilość kilogramów większą od zera." });
 
-  await prisma.sanokMachineDay.upsert({
-    where: { machineId_date: { machineId, date: dayDate(day) } },
-    create: { machineId, date: dayDate(day), kg: r2(kg), workerName: user.name },
-    update: { kg: r2(kg), workerName: user.name },
+  const [machine, program] = await Promise.all([
+    prisma.sanokMachine.findUnique({ where: { id: machineId }, select: { name: true } }),
+    programId ? prisma.sanokProgram.findUnique({ where: { id: programId }, select: { name: true } }) : null,
+  ]);
+  if (!machine) back("pralki", { dzien: day, blad: "Nie ma takiej pralki." });
+  if (programId && !program) back("pralki", { dzien: day, blad: "Nie ma takiego programu." });
+
+  await prisma.sanokMachineLoad.create({
+    data: { machineId, programId, date: dayDate(day), kg: r2(kg), workerName: user.name },
   });
-  back("pralki", { dzien: day, ok: "Zapisano" });
+  back("pralki", { dzien: day, ok: `${machine.name}: ${String(r2(kg)).replace(".", ",")} kg${program ? ", " + program.name : ""}` });
+}
+
+export async function deleteMachineLoad(formData: FormData) {
+  await requireLaundrySanokUser();
+  await prisma.sanokMachineLoad.deleteMany({ where: { id: text(formData.get("id"), 64) } });
+  back("pralki", { dzien: parseDay(formData.get("day")) });
 }
 
 // ---------- chemia ----------
@@ -139,9 +162,9 @@ export async function saveMonthKg(formData: FormData) {
 
 // ---------- ustawienia (administrator) ----------
 
-type ListKind = "client" | "machine" | "chemical" | "meter";
+type ListKind = "client" | "machine" | "chemical" | "meter" | "program";
 const listKind = (v: FormDataEntryValue | null): ListKind | null =>
-  v === "client" || v === "machine" || v === "chemical" || v === "meter" ? v : null;
+  v === "client" || v === "machine" || v === "chemical" || v === "meter" || v === "program" ? v : null;
 const meterKindOf = (v: FormDataEntryValue | null): SanokMeter | null =>
   v === SanokMeter.GAS || v === SanokMeter.WATER || v === SanokMeter.POWER ? v : null;
 
@@ -158,6 +181,7 @@ export async function addListItem(formData: FormData) {
   try {
     if (kind === "client") await prisma.sanokClient.create({ data: { name } });
     else if (kind === "machine") await prisma.sanokMachine.create({ data: { name } });
+    else if (kind === "program") await prisma.sanokProgram.create({ data: { name } });
     else if (kind === "meter") {
       const meterKind = meterKindOf(formData.get("meterKind"));
       if (!meterKind) back("ustawienia", { blad: "Wybierz rodzaj licznika." });
@@ -180,6 +204,7 @@ export async function updateListItem(formData: FormData) {
   try {
     if (kind === "client") await prisma.sanokClient.update({ where: { id }, data: { name, active } });
     else if (kind === "machine") await prisma.sanokMachine.update({ where: { id }, data: { name, active } });
+    else if (kind === "program") await prisma.sanokProgram.update({ where: { id }, data: { name, active } });
     else if (kind === "meter") {
       await prisma.sanokMeterDevice.update({ where: { id }, data: { name, active, forLaundry: formData.get("forLaundry") === "on" } });
     } else {

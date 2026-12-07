@@ -1,10 +1,8 @@
-import Link from "next/link";
-
 import { requireLaundrySanokUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { dayDate, fmtNum, parseDay, r2 } from "@/lib/sanok/data";
 
-import { addIntake, deleteIntake } from "../actions";
+import { addClient, addIntake, deleteIntake } from "../actions";
 import { DayNav, Flash, kgInput } from "../ui";
 
 export const dynamic = "force-dynamic";
@@ -12,7 +10,7 @@ export const dynamic = "force-dynamic";
 type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
 
 export default async function IntakePage({ searchParams }: Props) {
-  const user = await requireLaundrySanokUser();
+  await requireLaundrySanokUser();
   const search = await searchParams;
   const day = parseDay(search.dzien);
 
@@ -34,17 +32,16 @@ export default async function IntakePage({ searchParams }: Props) {
       <Flash search={search} />
       <DayNav day={day} path="/pralnia-sanok/przyjecie" />
 
+      <form action={addClient} className="mb-6 flex flex-wrap items-center gap-2">
+        <input type="hidden" name="day" value={day} />
+        <input name="name" required maxLength={120} placeholder="Nazwa nowego klienta" className="input w-72" aria-label="Nazwa nowego klienta" />
+        <button type="submit" className="btn-secondary">
+          + Dodaj klienta
+        </button>
+      </form>
+
       {clients.length === 0 ? (
-        <p className="card px-5 py-4">
-          Nie ma jeszcze klientów.{" "}
-          {user.isAdmin ? (
-            <Link href="/pralnia-sanok/ustawienia" className="text-accent hover:underline">
-              Dodaj klientów w Ustawieniach.
-            </Link>
-          ) : (
-            "Poproś administratora o dodanie klientów."
-          )}
-        </p>
+        <p className="card px-5 py-4">Nie ma jeszcze klientów. Dodaj pierwszego klienta powyżej.</p>
       ) : (
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
           <div className="card overflow-hidden">
