@@ -1443,8 +1443,9 @@ function renderStock() {
     $("#stList").innerHTML = h + "</table>";
     $("#stList").querySelectorAll("[data-fix]").forEach(b => b.onclick = () => fixStock(st.stock[+b.dataset.fix]));
   }
-  $("#stRecent").innerHTML = st.recent.length ? "<table>" + st.recent.map((m, i) => `<tr><td class='small'>${esc(whenText(m.date))} · ${esc(m.worker)}${m.kind === "korekta" ? " · korekta" : m.no != null ? " · <b>nr " + m.no + "</b>" : ""}</td><td>${esc(m.client)}</td><td>${esc(m.item)}</td><td class='n'>${fmtEntry(m)}</td>${local.isAdmin ? `<td class='n'><button class='btn del' data-rx='${i}'>Usuń</button></td>` : ""}</tr>`).join("") + "</table>" : "<p class='small'>Brak.</p>";
+  $("#stRecent").innerHTML = st.recent.length ? "<table>" + st.recent.map((m, i) => `<tr><td class='small'>${esc(whenText(m.date))} · ${esc(m.worker)}${m.kind === "korekta" ? " · korekta" : m.no != null ? ` · <b>nr ${m.no}</b> <button class='btn' data-rl='${i}' title='Drukuj etykietę paczki nr ${m.no}'>🏷 Etykieta</button>` : ""}</td><td>${esc(m.client)}</td><td>${esc(m.item)}</td><td class='n' style='white-space:nowrap'>${esc(hasParts(m) ? labelItems(m).slice(m.item.length + 1) : fmtEntry(m)).replace(/\n/g, "<br>")}</td>${local.isAdmin ? `<td class='n'><button class='btn del' data-rx='${i}'>Usuń</button></td>` : ""}</tr>`).join("") + "</table>" : "<p class='small'>Brak.</p>";
   $("#stRecent").querySelectorAll("[data-rx]").forEach(b => b.onclick = () => deleteStockEntry(st.recent[+b.dataset.rx]));
+  $("#stRecent").querySelectorAll("[data-rl]").forEach(b => b.onclick = () => printPackageLabel(st.recent[+b.dataset.rl]));
 }
 // usunięcie pomyłkowego wpisu na magazyn — tylko administrator, z hasłem jak przy trasach
 async function deleteStockEntry(m) {
@@ -1472,6 +1473,15 @@ async function fixStock(s) {
 $("#stRefresh").onclick = loadStock;
 $("#stOpen").onclick = async () => { renderStock(); $("#stDialog").showModal(); await loadStock(); };
 $("#stClose").onclick = () => $("#stDialog").close();
+// „Ostatnio przyjęte” w oknie: przy numerze paczki 🏷 drukuje jej etykietę ponownie
+$("#stRecentOpen").onclick = async () => { renderStock(); $("#stRecentDlg").showModal(); await loadStock(); };
+$("#stRecentRefresh").onclick = () => loadStock();
+$("#stRecentClose").onclick = () => $("#stRecentDlg").close();
+function printPackageLabel(m) {
+  if (!m) return;
+  log("Etykieta paczki nr " + m.no, "ok");
+  printLabelData([{ no: m.no, line: lineOfClient(m.client) || "bez trasy", client: m.client, date: shortDate(new Date(m.date)), items: labelItems(m) }]);
+}
 
 // ---------- raport do druku: osobna strona dla każdej trasy ----------
 // Stan magazynu (pranie do wydania) pogrupowany po trasach kierowców + zgłoszenia „do odebrania”.

@@ -121,7 +121,7 @@ main:has(#klienci.on){max-width:1500px}
 #stList td.n{white-space:nowrap}
 #stList .stSum td{border-top:1px solid var(--line)}
 #stList th{text-align:left;padding-top:12px}
-dialog#gDialog,dialog#stDialog{border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--ink);padding:16px;width:min(760px,calc(100vw - 24px));max-height:calc(100vh - 48px);overflow:auto}
+dialog#gDialog,dialog#stDialog,dialog#stRecentDlg{border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--ink);padding:16px;width:min(760px,calc(100vw - 24px));max-height:calc(100vh - 48px);overflow:auto}
 .geo{text-align:center;margin:6px 0 2px}
 .geo .small{display:block;margin-top:4px}
 .geo a,.list a{color:var(--accent)}
@@ -209,7 +209,7 @@ dialog#qDialog::backdrop{background:rgba(0,0,0,.5)}
 .pad button:active{background:var(--line)}
 .qBtns{display:grid;grid-template-columns:1fr 2fr;gap:10px;margin-top:6px}
 .qBtns .btn{font-size:clamp(18px,1.4vw,24px);padding:clamp(14px,1.2vw,20px);border-radius:14px;font-weight:700}
-dialog#gDialog::backdrop,dialog#stDialog::backdrop{background:rgba(0,0,0,.45)}
+dialog#gDialog::backdrop,dialog#stDialog::backdrop,dialog#stRecentDlg::backdrop{background:rgba(0,0,0,.45)}
 .logout{font:inherit;font-size:14px;font-weight:600;color:inherit;background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.55);border-radius:8px;padding:6px 12px;cursor:pointer}
 .logout:hover{background:rgba(255,255,255,.28)}
 dialog#askDlg{border:0;border-radius:20px;background:var(--card);color:var(--ink);padding:clamp(20px,2.5vw,40px);width:min(720px,calc(100vw - 24px))}
@@ -298,8 +298,7 @@ dialog#askDlg::backdrop{background:rgba(0,0,0,.5)}
   </div>
   <div class="card" id="stockCard">
     <div class="row" style="justify-content:space-between"><h2 style="margin:0">📦 Magazyn <span id="stCount"></span></h2></div>
-    <div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap"><button class="btn pri" id="stOpen">📦 Stan magazynu</button><button class="btn" id="stPrint">🖨 Drukuj raport</button></div>
-    <details id="stRecentBox"><summary class="small">Ostatnio przyjęte na magazyn</summary><div id="stRecent" class="scroll"></div></details>
+    <div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap"><button class="btn pri" id="stOpen">📦 Stan magazynu</button><button class="btn" id="stPrint">🖨 Drukuj raport</button><button class="btn" id="stRecentOpen">🕘 Ostatnio przyjęte</button></div>
   </div>
   </aside>
   </div>
@@ -459,6 +458,14 @@ dialog#askDlg::backdrop{background:rgba(0,0,0,.5)}
     <span class="row" style="gap:6px;flex-wrap:nowrap"><button class="btn" id="stRefresh">Odśwież</button><button class="btn" id="stClose" aria-label="Zamknij">✕</button></span>
   </div>
   <div id="stList" class="scroll" style="margin-top:10px"></div>
+</dialog>
+<dialog id="stRecentDlg" aria-labelledby="stRecentTitle">
+  <div class="row" style="justify-content:space-between;align-items:flex-start;flex-wrap:nowrap">
+    <h2 id="stRecentTitle" style="margin:0">🕘 Ostatnio przyjęte na magazyn</h2>
+    <span class="row" style="gap:6px;flex-wrap:nowrap"><button class="btn" id="stRecentRefresh">Odśwież</button><button class="btn" id="stRecentClose" aria-label="Zamknij">✕</button></span>
+  </div>
+  <p class="small" style="margin:6px 0 0">🏷 drukuje etykietę tej paczki jeszcze raz.</p>
+  <div id="stRecent" class="scroll" style="margin-top:10px"></div>
 </dialog>
 <dialog id="gDialog" aria-labelledby="gDayTitle">
   <div class="row" style="justify-content:space-between;align-items:flex-start;flex-wrap:nowrap">
