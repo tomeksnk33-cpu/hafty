@@ -21,7 +21,7 @@ const lineSchema = z.object({
   unit: z.enum(["szt", "kg", "szt_kg"]).optional(),
   kg: z.number().finite().nonnegative().max(100_000).optional(),
   /** Podział na rozmiary (2–3 liczby, qty = ich suma); `big`/`small` = stary zapis pościeli. */
-  parts: z.array(z.number().int().nonnegative().max(100_000)).min(2).max(3).optional(),
+  parts: z.array(z.number().int().nonnegative().max(100_000)).min(2).max(5).optional(),
   big: z.number().int().nonnegative().max(100_000).optional(),
   small: z.number().int().nonnegative().max(100_000).optional(),
 });
@@ -72,6 +72,8 @@ export async function GET() {
         part1: true,
         part2: true,
         part3: true,
+        part4: true,
+        part5: true,
         packageNo: true,
         workerName: true,
         createdAt: true,

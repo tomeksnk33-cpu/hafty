@@ -36,7 +36,7 @@ const routeSchema = z.object({
         /** Waga dla asortymentu liczonego w sztukach i kilogramach. */
         kg: z.number().finite().nonnegative().max(100_000).optional(),
         /** Podział na rozmiary zabrany z magazynu; `big`/`small` = stary zapis pościeli. */
-        parts: z.array(z.number().int().nonnegative().max(100_000)).min(2).max(3).optional(),
+        parts: z.array(z.number().int().nonnegative().max(100_000)).min(2).max(5).optional(),
         big: z.number().int().nonnegative().max(100_000).optional(),
         small: z.number().int().nonnegative().max(100_000).optional(),
       }),
