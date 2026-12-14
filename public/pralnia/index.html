@@ -271,7 +271,7 @@ dialog#askDlg::backdrop{background:rgba(0,0,0,.5)}
       <input id="typed" placeholder="Albo wpisz to, co byś powiedział…" style="flex:1">
       <button class="btn" id="typedGo">Wyślij</button>
     </div>
-    <p class="small" style="margin:8px 0 0">Komendy: <b>„następny klient”</b>, <b>„cofnij”</b>, <b>„zapisz”</b> (zapisuje na magazyn), <b>„drukuj raport”</b> (strona dla każdej trasy), <b>„drukuj etykiety”</b> (etykieta dla każdej paczki w magazynie). Wszystko naraz: <b>„Hotel Pod Lipami, 8 kilo, 20 sztuk”</b> albo „Hotel Pod Lipami, ręczniki 20 sztuk 8 kilo” (nazwę asortymentu można pominąć, gdy klient ma tylko jedną pozycję). Przykład: „prześcieradła 20”, „ręczniki 15, poszewki 30”, „pościel 12,5 kilo”, „ręczniki 20 sztuk 8 kilo”.</p>
+    <p class="small" style="margin:8px 0 0">Komendy: <b>„następny klient”</b>, <b>„cofnij”</b>, <b>„zapisz”</b> (zapisuje na magazyn), <b>„drukuj raport”</b> (strona dla każdej trasy). Wszystko naraz: <b>„Hotel Pod Lipami, 8 kilo, 20 sztuk”</b> albo „Hotel Pod Lipami, ręczniki 20 sztuk 8 kilo” (nazwę asortymentu można pominąć, gdy klient ma tylko jedną pozycję). Przykład: „prześcieradła 20”, „ręczniki 15, poszewki 30”, „pościel 12,5 kilo”, „ręczniki 20 sztuk 8 kilo”.</p>
     </div>
     <div class="log" id="log"></div>
   </div>
@@ -298,7 +298,7 @@ dialog#askDlg::backdrop{background:rgba(0,0,0,.5)}
   </div>
   <div class="card" id="stockCard">
     <div class="row" style="justify-content:space-between"><h2 style="margin:0">📦 Magazyn <span id="stCount"></span></h2></div>
-    <div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap"><button class="btn pri" id="stOpen">📦 Stan magazynu</button><button class="btn" id="stPrint">🖨 Drukuj raport</button><button class="btn" id="stLabels">🏷 Etykiety</button></div>
+    <div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap"><button class="btn pri" id="stOpen">📦 Stan magazynu</button><button class="btn" id="stPrint">🖨 Drukuj raport</button></div>
     <details id="stRecentBox"><summary class="small">Ostatnio przyjęte na magazyn</summary><div id="stRecent" class="scroll"></div></details>
   </div>
   </aside>
@@ -491,7 +491,7 @@ dialog#askDlg::backdrop{background:rgba(0,0,0,.5)}
   </div>
   <div class="card">
     <h2>Drukarka etykiet</h2>
-    <p class="small" style="margin:0 0 8px">Etykiety 57×32 mm (np. AIMO 650). Komenda głosowa: „drukuj etykiety”. Wybierz drukarkę etykiet, a etykiety będą się drukować od razu, bez okna drukowania (potrzebny program pomocniczy z <a href="/kiosk">/kiosk</a>). Raport A4 drukuje się na domyślnej drukarce Windows.</p>
+    <p class="small" style="margin:0 0 8px">Etykiety 57×32 mm (np. AIMO 650). Etykieta drukuje się przy zapisie wpisu na magazyn. Wybierz drukarkę etykiet, a etykiety będą się drukować od razu, bez okna drukowania (potrzebny program pomocniczy z <a href="/kiosk">/kiosk</a>). Raport A4 drukuje się na domyślnej drukarce Windows.</p>
     <div class="row" style="gap:8px;flex-wrap:wrap"><select id="lbPrinter"><option value="">— okno drukowania Chrome —</option></select><button class="btn" id="lbRefresh">Pokaż drukarki</button><button class="btn" id="lbTest">🏷 Drukuj etykietę testową</button></div>
     <p class="small" id="lbInfo" style="margin:6px 0 0"></p>
   </div>
