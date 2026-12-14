@@ -255,7 +255,8 @@ async function handle(alts) {
     if (/^(nie|wroc|popraw|cofnij|anuluj|zle|stop|poprawka)\b/.test(t)) { cancelCommit(); await say("Nie zapisano. Powtórz"); return; }
     await commitNow(); // nowe dane: poprzedni wpis zapisuje się od razu
   }
-  if (/etykiet|naklejk/.test(t) && /drukuj|wydrukuj|etykiety/.test(t) && !/\d/.test(t)) { log("Drukuj etykiety", "ok"); await printLabels(true); return; }
+  // etykiety wszystkich paczek naraz nie drukujemy (Tomek) — etykieta drukuje się przy zapisie wpisu
+  if (/etykiet|naklejk/.test(t) && /drukuj|wydrukuj|etykiety/.test(t) && !/\d/.test(t)) { log("Etykieta drukuje się przy zapisie wpisu", "warn"); await say("Etykieta drukuje się przy zapisie"); return; }
   if (/drukuj|wydrukuj|raport/.test(t) && !/\d/.test(t)) { log("Drukuj raport", "ok"); await printReport(true); return; }
   if (/koniec trasy|koniec tras|zakoncz trase|^zapisz|zapisz na magazyn|koniec wpisu/.test(t)) { log("Zapis na magazyn", "ok"); await finishRoute(true); return; }
   if (/^(cofnij|usun ostatni)/.test(t)) {
@@ -1537,7 +1538,7 @@ function doPrint(html, pageSize, kind) {
 
 // ---------- etykiety 57×32 mm (drukarka AIMO 650) ----------
 // Jedna etykieta na klienta z praniem w magazynie: trasa, klient (duże litery), asortyment, data.
-// Komenda głosowa „drukuj etykiety” albo przycisk 🏷 przy stanie magazynu; etykieta testowa w Ustawieniach.
+// Etykieta drukuje się przy zapisie wpisu na magazyn; etykieta testowa w Ustawieniach.
 const LABEL_SIZE = "57mm 32mm";
 const fitPt = (text, maxPt, widthChars) => Math.max(7, Math.min(maxPt, Math.floor(maxPt * widthChars / Math.max(text.length, 1))));
 // treść etykiety; rozmiary (pościel, prześcieradła, ręczniki) w kolumnie, każdy w osobnym wierszu
@@ -1553,24 +1554,6 @@ function labelHtml({ no, line, client, items, date }) {
     `<div class="lbItems" style="font-size:${many ? 5.8 : col ? 7 : items.length > 60 ? 6.5 : 8}pt${col ? ";max-height:" + (many ? 15 : 13) + "mm" : ""}">${esc(items)}</div></div>`;
 }
 const shortDate = d => d.toLocaleDateString("pl-PL", { day: "2-digit", month: "2-digit" }) + "\u2003\u2003" + d.toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" });
-async function printLabels(spoken) {
-  if (local.route.length) {
-    if (spoken) await say("Najpierw powiedz zapisz"); else bigAlert("Najpierw zapisz wyprane pranie na magazyn, potem drukuj etykiety.");
-    return;
-  }
-  await loadStock();
-  // jedna etykieta na paczkę w magazynie (z numerem paczki)
-  if (!st.packages.length) { if (spoken) await say("Magazyn jest pusty"); else bigAlert("Magazyn jest pusty. Nie ma etykiet do wydruku."); return; }
-  const lineOrder = new Map((cat().lines || []).map((l, i) => [l.id, i]));
-  const cl = name => cat().clients.find(c => c.name === name);
-  const rank = name => { const c = cl(name); return c && lineOrder.has(c.lineId) ? lineOrder.get(c.lineId) : 999; };
-  const pk = [...st.packages].sort((a, b) => rank(a.client) - rank(b.client) || a.client.localeCompare(b.client, "pl") || (a.no ?? 0) - (b.no ?? 0));
-  // data na etykiecie = przyjęcie paczki na magazyn
-  const list = pk.map(p => ({ no: p.no ?? undefined, line: lineOfClient(p.client) || "bez trasy", client: p.client, date: shortDate(new Date(p.date)), items: labelItems(p) }));
-  log("Etykiety: " + list.length, "ok");
-  if (spoken) await say("Drukuję etykiety", { thenListen: false });
-  printLabelData(list);
-}
 // Etykiety idą na drukarkę wybraną w Ustawieniach przez program pomocniczy na tym komputerze
 // (bez okna drukowania). Bez programu albo bez wybranej drukarki: zwykłe okno drukowania Chrome.
 const HELPER = "http://127.0.0.1:47800";
@@ -1616,7 +1599,6 @@ async function loadPrinters() {
 $("#lbPrinter").onchange = e => { local.labelPrinter = e.target.value || ""; savePrefs(); };
 $("#lbRefresh").onclick = loadPrinters;
 if (local.labelPrinter) $("#lbPrinter").innerHTML = `<option value=''>— okno drukowania Chrome —</option><option selected>${esc(local.labelPrinter)}</option>`;
-$("#stLabels").onclick = () => printLabels(false);
 $("#lbTest").onclick = printTestLabel;
 $("#commitCancel").onclick = () => { cancelCommit(); };
 $("#sAutoSave").checked = autoSave();
