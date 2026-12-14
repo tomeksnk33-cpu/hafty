@@ -340,11 +340,13 @@ async function addParsed(parsed, prefix) {
 // ---------- podział na rozmiary: pościel, prześcieradła, ręczniki ----------
 // Klient zaznaczony w Klientach („rozmiary”): przy tych pozycjach podaje się kilogramy, a aplikacja dopytuje
 // o liczby w rozmiarach. Sztuki = suma; na etykiecie rozmiary w kolumnie. Kolejność = kolejność w bazie (parts).
-// [słowo w mowie, nazwa na etykiecie, pytanie]
+// [słowo w mowie, nazwa na etykiecie, pytanie]; przy pościeli „s…” = prześcieradła (po słowie „prześcieradła”)
 const SIZE_GROUPS = [
-  { re: /^posciel/, parts: [["duz", "poszwy duże", "ile poszew dużych?"], ["mal", "poszwy małe", "ile poszew małych?"]] },
-  { re: /^przescierad/, parts: [["mal", "prześcieradło małe", "ile małych?"], ["duz", "prześcieradło duże", "ile dużych?"], ["frot", "prześcieradło frotte", "ile frotte?"]] },
-  { re: /^recznik/, parts: [["mal", "ręcznik mały", "ile małych?"], ["duz", "ręcznik duży", "ile dużych?"], ["stop", "ręcznik stopka", "ile stopek?"]] },
+  { re: /^posciel/, bedding: true, ex: "poszwy duże 10 małe 5 prześcieradła małe 4 duże 2 frotte 1",
+    parts: [["duz", "poszwa duża", "ile poszew dużych?"], ["mal", "poszwa mała", "ile poszew małych?"],
+      ["smal", "prześcieradło małe", "ile prześcieradeł małych?"], ["sduz", "prześcieradło duże", "ile prześcieradeł dużych?"], ["sfrot", "prześcieradło frotte", "ile prześcieradeł frotte?"]] },
+  { re: /^przescierad/, ex: "małe 10 duże 5 frotte 2", parts: [["mal", "prześcieradło małe", "ile małych?"], ["duz", "prześcieradło duże", "ile dużych?"], ["frot", "prześcieradło frotte", "ile frotte?"]] },
+  { re: /^recznik/, ex: "małe 10 duże 5 stopki 2", parts: [["mal", "ręcznik mały", "ile małych?"], ["duz", "ręcznik duży", "ile dużych?"], ["stop", "ręcznik stopka", "ile stopek?"]] },
 ];
 const sizeGroup = name => SIZE_GROUPS.find(g => g.re.test(norm(name || ""))) || null;
 const splitFor = (c, it) => !!(c && c.splitCovers && it && unitOfItem(it) === "szt_kg" && sizeGroup(it.name));
@@ -353,7 +355,7 @@ const partNames = (name, n) => { const g = sizeGroup(name); return Array.from({ 
 const cap = t => t.charAt(0).toUpperCase() + t.slice(1);
 let sizeAsk = null; // { client, item, kg, group, vals }
 const sizeQuestion = a => a.group.parts[a.vals.findIndex(v => v == null)]?.[2] || "";
-const sizeExample = g => g.parts.map((pt, i) => pt[1].split(" ").pop() + " " + [10, 5, 2][i]).join(" ");
+const sizeExample = g => g.ex;
 function sizeEntry(c, item, kg, vals) {
   const parts = vals.map(v => Math.max(0, Math.round(v || 0)));
   const qty = parts.reduce((x, y) => x + y, 0);
@@ -361,19 +363,30 @@ function sizeEntry(c, item, kg, vals) {
   return { client: c.name, item: item.name, unit: "szt_kg", qty, kg: r2(kg), parts, t: Date.now() };
 }
 // „duże 10 małe 5”, „10 dużych”, „frotte 3”, „stopki 4”, „poszwy duże 10” -> { text bez tych słów, sizes: { duz: 10, mal: 5 } }
-const SIZE_WORD = "(duz\\w*|mal\\w*|frot\\w*|stop\\w*)";
-function takeSizes(t) {
-  const sizes = {};
-  const stem = w => w.slice(0, /^(frot|stop)/.test(w) ? 4 : 3);
-  t = t.replace(new RegExp("\\b(?:poszw\\w*\\s+)?" + SIZE_WORD + "\\s+(?:poszw\\w*\\s+)?(\\d+)\\b", "g"), (m, w, n) => { sizes[stem(w)] ??= +n; return " "; });
-  t = t.replace(new RegExp("\\b(\\d+)\\s+(?:poszw\\w*\\s+)?" + SIZE_WORD + "\\b", "g"), (m, n, w) => { sizes[stem(w)] ??= +n; return " "; });
-  t = t.replace(/\bposzw\w*\b/g, " ").replace(/\s+/g, " ").trim();
-  return { text: t, sizes };
+// Pościel (bedding): po „prześcieradła” rozmiary idą do prześcieradeł (smal, sduz, sfrot), po „poszwy” znów do poszew.
+function takeSizes(t, bedding = /\bposciel/.test(t)) {
+  const sizes = {}, out = [], toks = t.split(" ").filter(Boolean);
+  const isNum = x => /^\d+$/.test(x || "");
+  let sheet = false;
+  for (let i = 0; i < toks.length; i++) {
+    const w = toks[i];
+    if (/^poszw/.test(w)) { sheet = false; continue; }
+    if (bedding && /^przescierad/.test(w)) { sheet = true; continue; }
+    const m = w.match(/^(duz|mal|frot|stop)/);
+    if (!m) { out.push(w); continue; }
+    let n = null;
+    if (isNum(toks[i + 1])) { n = +toks[i + 1]; i++; }
+    else if (isNum(out[out.length - 1])) n = +out.pop();
+    if (n === null) { out.push(w); continue; }
+    const key = (bedding && (sheet || m[1] === "frot") ? "s" : "") + m[1];
+    sizes[key] ??= n;
+  }
+  return { text: out.join(" "), sizes };
 }
 async function answerSizes(t) {
   const a = sizeAsk;
   if (/^(nie|wroc|popraw|cofnij|anuluj|stop$)\b/.test(t)) { sizeAsk = null; ui(); log("Anulowano: " + a.item.name, "warn"); await say("Anulowano. Powtórz"); return; }
-  const cv = takeSizes(wordsToDigits(t));
+  const cv = takeSizes(wordsToDigits(t), !!a.group.bedding);
   let named = false;
   a.group.parts.forEach((pt, i) => { if (cv.sizes[pt[0]] != null) { a.vals[i] = cv.sizes[pt[0]]; named = true; } });
   const nums = (cv.text.match(/\b\d+\b/g) || []).map(Number);
@@ -1303,7 +1316,7 @@ $("#tAllItems").onclick = () => { touch.allItems = !touch.allItems; renderTouch(
 // opts: { max: {qty, kg} – najwyżej tyle (stan magazynu), fill: wartości na start, ok: napis przycisku, onAdd(entry) }
 const q = { client: null, item: null, fields: [], active: "", opts: {} };
 const FIELD = { szt: "Sztuki", kg: "Kilogramy" };
-const fieldLabel = f => FIELD[f] || cap(partNames(q.item && q.item.name, 3)[+f.slice(1)]); // p0, p1, p2 = rozmiary
+const fieldLabel = f => FIELD[f] || cap(partNames(q.item && q.item.name, 5)[+f.slice(1)]); // p0, p1, p2 = rozmiary
 const numTxt = n => String(n).replace(".", ",");
 function openQty(c, it, opts = {}) {
   const u = unitOfItem(it);
@@ -1534,10 +1547,10 @@ function labelItems(e) {
   return e.item + " " + fmtQty(e.kg, "kg") + " · " + fmtQty(e.qty, "szt") + "\n" + names.map((n, i) => e.parts[i] ? n + " " + fmtNum(e.parts[i]) : "").filter(Boolean).join("\n");
 }
 function labelHtml({ no, line, client, items, date }) {
-  const col = items.includes("\n");
+  const lines = items.split("\n").length, col = lines > 1, many = lines > 4;
   return `<div class="lbl"><div class="lbTop">${no != null ? `<span class="lbNo">${esc(String(no))}</span>` : ""}<span class="lbLine">${esc(line || "")}</span><span>${esc(date)}</span></div>` +
-    `<div class="lbClient" style="font-size:${fitPt(client, col ? 12 : 15, col ? 17 : 14)}pt${col ? ";max-height:7mm" : ""}">${esc(client)}</div>` +
-    `<div class="lbItems" style="font-size:${col ? 7 : items.length > 60 ? 6.5 : 8}pt${col ? ";max-height:13mm" : ""}">${esc(items)}</div></div>`;
+    `<div class="lbClient" style="font-size:${fitPt(client, many ? 10 : col ? 12 : 15, many ? 20 : col ? 17 : 14)}pt${col ? ";max-height:" + (many ? 5 : 7) + "mm" : ""}">${esc(client)}</div>` +
+    `<div class="lbItems" style="font-size:${many ? 5.8 : col ? 7 : items.length > 60 ? 6.5 : 8}pt${col ? ";max-height:" + (many ? 15 : 13) + "mm" : ""}">${esc(items)}</div></div>`;
 }
 const shortDate = d => d.toLocaleDateString("pl-PL", { day: "2-digit", month: "2-digit" }) + "\u2003\u2003" + d.toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" });
 async function printLabels(spoken) {

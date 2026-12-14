@@ -15,7 +15,7 @@ param(
   [string[]]$Origins = @("https://gtm-bukowski.vercel.app")
 )
 
-$Version = "6"
+$Version = "7"
 # ustawienia stanowiska pralni (pedal, drukarka etykiet) - przezywaja czyszczenie danych Chrome
 $PrefsFile = Join-Path $PSScriptRoot "ustawienia-pralni.json"
 Add-Type -AssemblyName System.Drawing
@@ -51,9 +51,10 @@ function Print-Labels($req) {
     # klient: najwiekszy rozmiar, ktory miesci sie w 2 wierszach (max 11 mm)
     $client = [string]$L.client
     # rozmiary (posciel, przescieradla, reczniki) w kolumnie: kazdy w osobnym wierszu, klient mniejszy
-    $col = ([string]$L.items).Contains("`n")
-    $cMax = if ($col) { 7.0 } else { 10.0 }
-    $size = if ($col) { 12.0 } else { 15.0 }
+    $lines = ([string]$L.items).Split("`n").Count
+    $col = $lines -gt 1; $many = $lines -gt 4
+    $cMax = if ($many) { 5.0 } elseif ($col) { 7.0 } else { 10.0 }
+    $size = if ($many) { 10.0 } elseif ($col) { 12.0 } else { 15.0 }
     while ($size -gt 7) {
       $f = New-Object System.Drawing.Font("Arial", $size, [System.Drawing.FontStyle]::Bold)
       $m = $g.MeasureString($client, $f, [int][Math]::Floor($cw))
@@ -65,9 +66,9 @@ function Print-Labels($req) {
     $fC = New-Object System.Drawing.Font("Arial", $size, [System.Drawing.FontStyle]::Bold)
     $ch = [Math]::Min($cMax, $g.MeasureString($client, $fC, [int][Math]::Floor($cw)).Height)
     $items = [string]$L.items
-    $itemPt = if ($col) { 7.0 } elseif ($items.Length -gt 60) { 6.5 } else { 7.5 }
+    $itemPt = if ($many) { 5.8 } elseif ($col) { 7.0 } elseif ($items.Length -gt 60) { 6.5 } else { 7.5 }
     $fItems = New-Object System.Drawing.Font("Arial", $itemPt)
-    $ih = [Math]::Min($(if ($col) { 13.0 } else { 8.0 }), $g.MeasureString($items, $fItems, [int][Math]::Floor($cw)).Height)
+    $ih = [Math]::Min($(if ($many) { 15.0 } elseif ($col) { 13.0 } else { 8.0 }), $g.MeasureString($items, $fItems, [int][Math]::Floor($cw)).Height)
     # cala tresc na srodku etykiety w pionie, co najmniej 3 mm od gory i dolu
     $noH = if ($null -ne $L.no -and "$($L.no)" -ne "") { 4.8 } else { $topH }
     $total = $noH + 1.2 + $ch + 0.5 + $ih

@@ -13,31 +13,34 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
 
 export type StockRow = { client: string; item: string; unit: "szt" | "kg" | "szt_kg"; qty: number; kg: number; parts?: number[] };
 
-type PartCols = { part1: number | null; part2: number | null; part3: number | null };
+type PartCols = { part1: number | null; part2: number | null; part3: number | null; part4: number | null; part5: number | null };
+const PART_KEYS = ["part1", "part2", "part3", "part4", "part5"] as const;
 
 /**
  * Podział na rozmiary (pościel: poszwy duże/małe; prześcieradła: małe/duże/frotte; ręczniki: małe/duże/stopki).
  * Wejście: `parts` albo stare `big`/`small` (wpisy czekające na urządzeniach). null = bez podziału.
  */
 export function partsIn(e: { parts?: number[]; big?: number; small?: number }): number[] | null {
-  if (e.parts && e.parts.length >= 2) return e.parts.slice(0, 3);
+  if (e.parts && e.parts.length >= 2) return e.parts.slice(0, 5);
   if (e.big !== undefined && e.small !== undefined) return [e.big, e.small];
   return null;
 }
-export const partsCols = (p: number[] | null, sign = 1): PartCols => ({
-  part1: p ? sign * p[0] : null,
-  part2: p ? sign * p[1] : null,
-  part3: p && p.length > 2 ? sign * p[2] : null,
-});
-export const partsOut = (m: PartCols): { parts?: number[] } =>
-  m.part1 !== null && m.part2 !== null ? { parts: [m.part1, m.part2, ...(m.part3 !== null ? [m.part3] : [])] } : {};
+export const partsCols = (p: number[] | null, sign = 1): PartCols =>
+  Object.fromEntries(PART_KEYS.map((k, i) => [k, p && i < p.length ? sign * p[i] : null])) as PartCols;
+/** Liczby w rozmiarach do ostatniej zapisanej kolumny (brakujące w środku = 0). */
+export function partsOut(m: PartCols): { parts?: number[] } {
+  const vals = PART_KEYS.map((k) => m[k]);
+  let n = vals.length;
+  while (n > 0 && vals[n - 1] === null) n--;
+  return n >= 2 ? { parts: vals.slice(0, n).map((v) => v ?? 0) } : {};
+}
 
 /** Stan magazynu czystego prania: klient + asortyment + jednostka, bez zerowych pozycji. */
 export async function currentStock(where: { clientName?: string; itemName?: string; unit?: LaundryUnit } = {}) {
   const groups = await prisma.laundryStockMove.groupBy({
     by: ["clientName", "itemName", "unit"],
     where,
-    _sum: { quantity: true, weightKg: true, part1: true, part2: true, part3: true },
+    _sum: { quantity: true, weightKg: true, part1: true, part2: true, part3: true, part4: true, part5: true },
   });
 
   return groups
@@ -49,9 +52,7 @@ export async function currentStock(where: { clientName?: string; itemName?: stri
         qty: r2(g._sum.quantity ?? 0),
         kg: r2(g._sum.weightKg ?? 0),
         // podział na rozmiary (pościel, prześcieradła, ręczniki)
-        ...(g._sum.part1 || g._sum.part2 || g._sum.part3
-          ? partsOut({ part1: g._sum.part1 ?? 0, part2: g._sum.part2 ?? 0, part3: g._sum.part3 })
-          : {}),
+        ...(PART_KEYS.some((k) => g._sum[k]) ? partsOut(g._sum) : {}),
       }),
     )
     .filter((s) => s.qty !== 0 || s.kg !== 0)
@@ -101,6 +102,8 @@ export async function stockPackages(stock?: StockRow[]): Promise<StockPackage[]>
       part1: true,
       part2: true,
       part3: true,
+      part4: true,
+      part5: true,
       workerName: true,
       createdAt: true,
     },

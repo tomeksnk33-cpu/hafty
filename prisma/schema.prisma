@@ -374,10 +374,13 @@ model LaundryStockMove {
   /// Waga ze znakiem, tylko dla SZT_KG.
   weightKg   Float?
   /// Podział na rozmiary u klientów z zaznaczoną opcją (ze znakiem, suma = quantity):
-  /// pościel = poszwy duże, małe; prześcieradła = małe, duże, frotte; ręczniki = małe, duże, stopki.
+  /// pościel = poszwy duże, małe, prześcieradła małe, duże, frotte; prześcieradła = małe, duże, frotte;
+  /// ręczniki = małe, duże, stopki.
   part1      Int?             @map("coversBig")
   part2      Int?             @map("coversSmall")
   part3      Int?
+  part4      Int?
+  part5      Int?
   /// Numer paczki (tylko przyjęcie wypranego prania): drukowany na etykiecie i w raporcie.
   packageNo  Int?             @unique
   workerName String
