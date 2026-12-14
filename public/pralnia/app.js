@@ -400,13 +400,18 @@ function cancelCommit() {
 async function commitNow() {
   const p = commitPending; if (!p) return;
   clearTimeout(p.timer); commitPending = null; ui();
+  await saveEntries(p.entries);
+}
+// zapis wpisów od razu na magazyn + etykieta; true, gdy poszło do bazy
+async function saveEntries(entries) {
   const id = newId();
-  local.pending.push({ kind: "magazyn", id, date: new Date().toISOString(), route: plain(p.entries) });
+  local.pending.push({ kind: "magazyn", id, date: new Date().toISOString(), route: plain(entries) });
   save();
   const ok = await flushPending(false);
   // etykieta po zapisie, bo numer paczki nadaje serwer (bez internetu: etykieta bez numeru)
-  if (autoLabel()) { const nos = packNos.get(id) || []; printEntryLabels(p.entries.map((e, i) => ({ ...e, no: nos[i] }))); }
-  log((ok ? "✓ Zapisano: " : "Zapisze się po powrocie internetu: ") + p.entries.map(e => e.client + " – " + e.item + " " + fmtEntry(e)).join("; "), ok ? "ok" : "warn");
+  if (autoLabel()) { const nos = packNos.get(id) || []; printEntryLabels(entries.map((e, i) => ({ ...e, no: nos[i] }))); }
+  log((ok ? "✓ Zapisano: " : "Zapisze się po powrocie internetu: ") + entries.map(e => e.client + " – " + e.item + " " + fmtEntry(e)).join("; "), ok ? "ok" : "warn");
+  return ok;
 }
 
 // ---------- jednostki ----------
@@ -1289,7 +1294,7 @@ function openQty(c, it, opts = {}) {
   $("#qClient").textContent = c.name;
   $("#qTitle").textContent = it.name;
   $("#qErr").textContent = "";
-  const fill = f => { const v = opts.fill && (f === "kg" && u === "szt_kg" ? opts.fill.kg : opts.fill.qty); return v ? numTxt(v) : ""; };
+  const fill = f => { const v = opts.fill && (f === "big" ? opts.fill.big : f === "small" ? opts.fill.small : f === "kg" && (u === "szt_kg" || split) ? opts.fill.kg : opts.fill.qty); return v ? numTxt(v) : ""; };
   const maxTxt = f => { if (!opts.max) return ""; const v = f === "kg" && u === "szt_kg" ? opts.max.kg : opts.max.qty; return ` <span class='small'>(w magazynie ${fmtNum(v)})</span>`; };
   $("#qFields").innerHTML = q.fields.map(f => `<div class='qField' data-f='${f}'><label for='q_${f}'>${FIELD[f]}${maxTxt(f)}</label><input id='q_${f}' inputmode='none' autocomplete='off' placeholder='0' value='${fill(f)}'></div>`).join("");
   $("#qFields").querySelectorAll(".qField").forEach(el => {
@@ -1349,11 +1354,22 @@ function addFromQty() {
     if (over) { $("#qErr").textContent = `W magazynie nie ma tylu ${over}.`; return; }
   }
   if (q.opts.onAdd) { q.opts.onAdd(e); $("#qDialog").close(); return; }
-  if (!local.routeId) local.routeId = newId();
-  const entry = { client: q.client.name, item: q.item.name, ...e, t: Date.now() };
-  local.route.push(entry); save();
-  log(q.client.name + ": " + q.item.name + " × " + fmtEntry(entry), "ok");
-  $("#qDialog").close(); ui();
+  $("#qDialog").close();
+  manualSave(q.client, q.item, e);
+}
+// wpis ręczny (dotyk): jedno pytanie „czy zapisać i wydrukować etykietę?”, potem od razu magazyn + etykieta.
+// „Popraw” otwiera okno ilości z wpisanymi liczbami.
+async function manualSave(c, it, e) {
+  const entry = { client: c.name, item: it.name, ...e, t: Date.now() };
+  const lbl = autoLabel();
+  const yes = await bigAsk(`${entry.client}\n${entry.item} ${fmtEntry(entry)}\n\n${lbl ? "Czy zapisać i wydrukować etykietę?" : "Czy zapisać na magazyn?"}`,
+    { yes: lbl ? "✓ Zapisz i drukuj" : "✓ Zapisz", no: "Popraw" });
+  if (!yes) { openQty(c, it, { fill: e }); return; }
+  if (commitPending) await commitNow();
+  const ok = await saveEntries([entry]);
+  ui();
+  bigAsk(ok ? "✓ Zapisano" + (lbl ? ", drukuję etykietę." : ".") : "⚠ Brak połączenia. Wpis czeka na tym urządzeniu i zapisze się sam" + (lbl ? " (etykieta wydrukowana bez numeru paczki)." : "."),
+    { no: null, autoClose: ok ? 1500 : 0 });
 }
 $("#qOk").onclick = addFromQty;
 $("#qCancel").onclick = $("#qClose").onclick = () => $("#qDialog").close();
