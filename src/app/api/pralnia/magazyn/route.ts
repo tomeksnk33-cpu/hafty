@@ -4,7 +4,7 @@ import { z } from "zod";
 import { LaundryStockKind, LaundryUnit } from "@/generated/prisma/enums";
 import { prisma } from "@/lib/db";
 import { DELETE_PASSWORD, laundryUser } from "@/lib/pralnia/access";
-import { currentStock, stockPackages, unitIn, unitOut } from "@/lib/pralnia/stock";
+import { currentStock, partsCols, partsIn, partsOut, stockPackages, unitIn, unitOut } from "@/lib/pralnia/stock";
 
 export const dynamic = "force-dynamic";
 
@@ -20,7 +20,8 @@ const lineSchema = z.object({
   qty: z.number().finite().positive().max(100_000),
   unit: z.enum(["szt", "kg", "szt_kg"]).optional(),
   kg: z.number().finite().nonnegative().max(100_000).optional(),
-  /** Pościel z podziałem: poszwy duże i małe (qty = ich suma). */
+  /** Podział na rozmiary (2–3 liczby, qty = ich suma); `big`/`small` = stary zapis pościeli. */
+  parts: z.array(z.number().int().nonnegative().max(100_000)).min(2).max(3).optional(),
   big: z.number().int().nonnegative().max(100_000).optional(),
   small: z.number().int().nonnegative().max(100_000).optional(),
 });
@@ -68,8 +69,9 @@ export async function GET() {
         unit: true,
         quantity: true,
         weightKg: true,
-        coversBig: true,
-        coversSmall: true,
+        part1: true,
+        part2: true,
+        part3: true,
         packageNo: true,
         workerName: true,
         createdAt: true,
@@ -89,7 +91,7 @@ export async function GET() {
       unit: unitOut(m.unit),
       qty: m.quantity,
       kg: m.weightKg ?? 0,
-      ...(m.coversBig !== null && m.coversSmall !== null ? { big: m.coversBig, small: m.coversSmall } : {}),
+      ...partsOut(m),
       worker: m.workerName,
       date: m.createdAt,
     })),
@@ -143,8 +145,7 @@ export async function POST(request: Request) {
         unit,
         quantity: unit === LaundryUnit.KG ? r2(e.qty) : Math.round(e.qty),
         weightKg: unit === LaundryUnit.SZT_KG ? r2(e.kg ?? 0) : null,
-        coversBig: e.big !== undefined && e.small !== undefined ? e.big : null,
-        coversSmall: e.big !== undefined && e.small !== undefined ? e.small : null,
+        ...partsCols(unit === LaundryUnit.SZT_KG ? partsIn(e) : null),
         packageNo: numbers[i],
         workerName: user.name,
         userId: user.id,

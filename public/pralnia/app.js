@@ -134,7 +134,7 @@ function wordsToDigits(t) {
 function parseItems(text) {
   // "12,5" / "12.5" -> "12 przecinek 5", żeby przecinek przetrwał norm()
   const marked = String(text).replace(/(\d)\s*[,.]\s*(\d)/g, "$1 przecinek $2");
-  const cv = currentClient && currentClient.splitCovers ? takeCovers(wordsToDigits(norm(marked))) : null;
+  const cv = currentClient && currentClient.splitCovers ? takeSizes(wordsToDigits(norm(marked))) : null;
   const t = (cv ? cv.text : wordsToDigits(norm(marked)))
     .replace(/\b(\d+) przecinek (\d+)\b/g, "$1.$2")
     .replace(/\b(\d+(?:\.\d+)?) i pol\b/g, (m, a) => String(+a + 0.5))
@@ -175,7 +175,7 @@ function parseItems(text) {
     pending = [];
   }
   finish();
-  return { res, unknown, covers: cv && (cv.big != null || cv.small != null) ? { big: cv.big, small: cv.small } : null };
+  return { res, unknown, sizes: cv && Object.keys(cv.sizes).length ? cv.sizes : null };
 }
 
 // ---------- speech ----------
@@ -234,7 +234,8 @@ function ui() {
   $("#mic").classList.toggle("pulse", running);
   $("#pttBadge").hidden = true;
   }
-  $("#state").innerHTML = coverAsk ? "Pościel " + esc(fmtNum(coverAsk.kg)) + " kg dla <b>" + esc(coverAsk.client.name) + "</b>: " + (coverAsk.big == null ? "ile poszew <b>dużych</b>?" : "duże " + coverAsk.big + ", ile poszew <b>małych</b>?") + " (albo „duże 10 małe 5”)"
+  $("#state").innerHTML = sizeAsk ? esc(sizeAsk.item.name) + " " + esc(fmtNum(sizeAsk.kg)) + " kg dla <b>" + esc(sizeAsk.client.name) + "</b>: "
+      + sizeAsk.group.parts.map((pt, i) => sizeAsk.vals[i] != null ? esc(pt[1]) + " " + sizeAsk.vals[i] + ", " : "").join("") + "<b>" + esc(sizeQuestion(sizeAsk)) + "</b> (albo „" + esc(sizeExample(sizeAsk.group)) + "”)"
     : commitPending ? "Zapisuję za chwilę: <b>" + esc(commitPending.entries.map(e => e.client + " – " + e.item + " " + fmtEntry(e)).join("; ")) + "</b><br>Powiedz <b>„nie”</b>, <b>„wróć”</b> albo <b>„popraw”</b>, żeby nie zapisywać."
     : mode === "client" ? "Czekam na <b>nazwę klienta</b>" : "Klient: podaj <b>asortyment i ilość</b>";
   $("#commitCancel").hidden = !commitPending;
@@ -249,7 +250,7 @@ async function handle(alts) {
   const text = alts[0]; const t = norm(text);
   if (!t) return;
   $("#heard").textContent = "„" + text + "”";
-  if (coverAsk) { await answerCovers(t); return; }
+  if (sizeAsk) { await answerSizes(t); return; }
   if (commitPending) {
     if (/^(nie|wroc|popraw|cofnij|anuluj|zle|stop|poprawka)\b/.test(t)) { cancelCommit(); await say("Nie zapisano. Powtórz"); return; }
     await commitNow(); // nowe dane: poprzedni wpis zapisuje się od razu
@@ -308,14 +309,16 @@ async function addParsed(parsed, prefix) {
   if (!local.routeId && !autoSave()) local.routeId = newId();
   for (const { item, qtys } of parsed.res) {
     if (splitFor(currentClient, item)) {
-      // pościel u klienta z podziałem: kilogramy + poszwy duże i małe (sztuki = suma)
+      // pościel / prześcieradła / ręczniki u klienta z podziałem: kilogramy + liczby w rozmiarach (sztuki = suma)
       const kg = (qtys.find(q => q.unit === "kg") || qtys.find(q => !q.unit) || {}).n;
       if (!kg) { log(item.name + ": podaj kilogramy", "warn"); said.push(item.name + ", podaj kilogramy"); continue; }
-      const cv = parsed.covers || {};
-      if (cv.big != null && cv.small != null) { const entry = coverEntry(currentClient, item, kg, cv.big, cv.small); if (entry) { (autoSave() ? fresh : local.route).push(entry); log(currentClient.name + ": " + item.name + " × " + fmtEntry(entry), "ok"); said.push(item.name + " " + sayEntry(entry)); } continue; }
-      coverAsk = { client: currentClient, item, kg: r2(kg), big: cv.big ?? null };
-      log(currentClient.name + ": " + item.name + " " + fmtNum(r2(kg)) + " kg – " + (coverAsk.big == null ? "ile poszew dużych?" : "ile poszew małych?"), "warn");
-      said.push(item.name + " " + fmtNum(r2(kg)) + " kilogramów. " + (coverAsk.big == null ? "Ile poszew dużych?" : "Ile poszew małych?"));
+      const g = sizeGroup(item.name), sz = parsed.sizes;
+      // rozmiar niewymieniony w zdaniu, w którym padły inne rozmiary = 0
+      const vals = g.parts.map(pt => sz ? sz[pt[0]] ?? 0 : null);
+      if (sz) { const entry = sizeEntry(currentClient, item, kg, vals); if (entry) { (autoSave() ? fresh : local.route).push(entry); log(currentClient.name + ": " + item.name + " × " + fmtEntry(entry), "ok"); said.push(item.name + " " + sayEntry(entry)); } continue; }
+      sizeAsk = { client: currentClient, item, kg: r2(kg), group: g, vals };
+      log(currentClient.name + ": " + item.name + " " + fmtNum(r2(kg)) + " kg – " + sizeQuestion(sizeAsk), "warn");
+      said.push(item.name + " " + fmtNum(r2(kg)) + " kilogramów. " + cap(sizeQuestion(sizeAsk)));
       continue;
     }
     const e = resolveQty(item, qtys);
@@ -326,48 +329,60 @@ async function addParsed(parsed, prefix) {
   }
   for (const u of parsed.unknown) log("Nieznany asortyment: „" + u + "”", "bad");
   save(); ui();
-  let speech = local.repeat || coverAsk ? said.join(", ") : "OK";
-  if (prefix && (local.repeat || coverAsk)) speech = prefix + ", " + speech;
+  let speech = local.repeat || sizeAsk ? said.join(", ") : "OK";
+  if (prefix && (local.repeat || sizeAsk)) speech = prefix + ", " + speech;
   if (parsed.unknown.length) speech += ". Brak asortymentu: " + parsed.unknown.join(", ");
   if (fresh.length) { commitPending = { entries: fresh, timer: null }; ui(); }
   await say(speech);
   armCommit();
 }
 
-// ---------- pościel z podziałem na poszwy duże i małe ----------
-// Klient zaznaczony w Klientach („pościel: poszwy duże i małe”): przy pościeli podaje się kilogramy,
-// a aplikacja dopytuje o poszwy duże i małe. Sztuki = suma poszew; na etykiecie osobno duże i małe.
-let coverAsk = null; // { client, item, kg, big }
-const isPosciel = it => /^posciel/.test(norm(it && it.name || ""));
-const splitFor = (c, it) => !!(c && c.splitCovers && isPosciel(it) && unitOfItem(it) === "szt_kg");
-function coverEntry(c, item, kg, big, small) {
-  big = Math.round(big); small = Math.round(small);
-  if (big + small <= 0) return null;
-  return { client: c.name, item: item.name, unit: "szt_kg", qty: big + small, kg: r2(kg), big, small, t: Date.now() };
+// ---------- podział na rozmiary: pościel, prześcieradła, ręczniki ----------
+// Klient zaznaczony w Klientach („rozmiary”): przy tych pozycjach podaje się kilogramy, a aplikacja dopytuje
+// o liczby w rozmiarach. Sztuki = suma; na etykiecie rozmiary w kolumnie. Kolejność = kolejność w bazie (parts).
+// [słowo w mowie, nazwa na etykiecie, pytanie]
+const SIZE_GROUPS = [
+  { re: /^posciel/, parts: [["duz", "poszwy duże", "ile poszew dużych?"], ["mal", "poszwy małe", "ile poszew małych?"]] },
+  { re: /^przescierad/, parts: [["mal", "prześcieradło małe", "ile małych?"], ["duz", "prześcieradło duże", "ile dużych?"], ["frot", "prześcieradło frotte", "ile frotte?"]] },
+  { re: /^recznik/, parts: [["mal", "ręcznik mały", "ile małych?"], ["duz", "ręcznik duży", "ile dużych?"], ["stop", "ręcznik stopka", "ile stopek?"]] },
+];
+const sizeGroup = name => SIZE_GROUPS.find(g => g.re.test(norm(name || ""))) || null;
+const splitFor = (c, it) => !!(c && c.splitCovers && it && unitOfItem(it) === "szt_kg" && sizeGroup(it.name));
+const hasParts = v => Array.isArray(v.parts) && v.parts.length >= 2;
+const partNames = (name, n) => { const g = sizeGroup(name); return Array.from({ length: n }, (_, i) => g && g.parts[i] ? g.parts[i][1] : "rozmiar " + (i + 1)); };
+const cap = t => t.charAt(0).toUpperCase() + t.slice(1);
+let sizeAsk = null; // { client, item, kg, group, vals }
+const sizeQuestion = a => a.group.parts[a.vals.findIndex(v => v == null)]?.[2] || "";
+const sizeExample = g => g.parts.map((pt, i) => pt[1].split(" ").pop() + " " + [10, 5, 2][i]).join(" ");
+function sizeEntry(c, item, kg, vals) {
+  const parts = vals.map(v => Math.max(0, Math.round(v || 0)));
+  const qty = parts.reduce((x, y) => x + y, 0);
+  if (qty <= 0) return null;
+  return { client: c.name, item: item.name, unit: "szt_kg", qty, kg: r2(kg), parts, t: Date.now() };
 }
-// „duże 10 małe 5”, „10 dużych i 5 małych”, „poszwy duże 10” -> { big, small, text bez tych słów }
-function takeCovers(t) {
-  let big = null, small = null;
-  const grab = (re, set) => { t = t.replace(re, (m, a, b) => { set(+(/^\d/.test(a) ? a : b)); return " "; }); };
-  grab(/\b(?:poszw\w*\s+)?(duz\w*)\s+(?:poszw\w*\s+)?(\d+)\b/, n => big = n);
-  grab(/\b(\d+)\s+(?:poszw\w*\s+)?(duz\w*)\b/, n => big = big ?? n);
-  grab(/\b(?:poszw\w*\s+)?(mal\w*)\s+(?:poszw\w*\s+)?(\d+)\b/, n => small = n);
-  grab(/\b(\d+)\s+(?:poszw\w*\s+)?(mal\w*)\b/, n => small = small ?? n);
+// „duże 10 małe 5”, „10 dużych”, „frotte 3”, „stopki 4”, „poszwy duże 10” -> { text bez tych słów, sizes: { duz: 10, mal: 5 } }
+const SIZE_WORD = "(duz\\w*|mal\\w*|frot\\w*|stop\\w*)";
+function takeSizes(t) {
+  const sizes = {};
+  const stem = w => w.slice(0, /^(frot|stop)/.test(w) ? 4 : 3);
+  t = t.replace(new RegExp("\\b(?:poszw\\w*\\s+)?" + SIZE_WORD + "\\s+(?:poszw\\w*\\s+)?(\\d+)\\b", "g"), (m, w, n) => { sizes[stem(w)] ??= +n; return " "; });
+  t = t.replace(new RegExp("\\b(\\d+)\\s+(?:poszw\\w*\\s+)?" + SIZE_WORD + "\\b", "g"), (m, n, w) => { sizes[stem(w)] ??= +n; return " "; });
   t = t.replace(/\bposzw\w*\b/g, " ").replace(/\s+/g, " ").trim();
-  return { text: t, big, small };
+  return { text: t, sizes };
 }
-async function answerCovers(t) {
-  const a = coverAsk;
-  if (/^(nie|wroc|popraw|cofnij|anuluj|stop)\b/.test(t)) { coverAsk = null; ui(); log("Anulowano pościel", "warn"); await say("Anulowano. Powtórz"); return; }
-  const cv = takeCovers(wordsToDigits(t));
+async function answerSizes(t) {
+  const a = sizeAsk;
+  if (/^(nie|wroc|popraw|cofnij|anuluj|stop$)\b/.test(t)) { sizeAsk = null; ui(); log("Anulowano: " + a.item.name, "warn"); await say("Anulowano. Powtórz"); return; }
+  const cv = takeSizes(wordsToDigits(t));
+  let named = false;
+  a.group.parts.forEach((pt, i) => { if (cv.sizes[pt[0]] != null) { a.vals[i] = cv.sizes[pt[0]]; named = true; } });
   const nums = (cv.text.match(/\b\d+\b/g) || []).map(Number);
-  if (a.big == null) a.big = cv.big ?? (nums.length ? nums.shift() : null);
-  const small = cv.small ?? (nums.length ? nums.shift() : null);
-  if (a.big == null) { await say("Podaj liczbę poszew dużych"); return; }
-  if (small == null) { ui(); await say("Ile poszew małych?"); return; }
-  coverAsk = null;
-  const entry = coverEntry(a.client, a.item, a.kg, a.big, small);
-  if (!entry) { ui(); await say("Nie ma poszew. Powtórz"); return; }
+  for (let i = 0; i < a.vals.length && nums.length; i++) if (a.vals[i] == null) a.vals[i] = nums.shift();
+  if (named) a.vals = a.vals.map(v => v ?? 0); // „małe 10 duże 5” bez frotte = 0 frotte
+  if (a.vals.some(v => v == null)) { ui(); await say(cap(sizeQuestion(a))); return; }
+  sizeAsk = null;
+  const entry = sizeEntry(a.client, a.item, a.kg, a.vals);
+  if (!entry) { ui(); await say("Nie ma sztuk. Powtórz"); return; }
   if (commitPending) await commitNow();
   if (autoSave()) commitPending = { entries: [entry], timer: null };
   else { if (!local.routeId) local.routeId = newId(); local.route.push(entry); }
@@ -420,10 +435,10 @@ async function saveEntries(entries) {
 const unitOfItem = it => (it && (it.unit === "kg" || it.unit === "szt_kg")) ? it.unit : "szt";
 const fmtNum = q => Number(q).toLocaleString("pl-PL", { maximumFractionDigits: 2 });
 const fmtQty = (q, unit) => fmtNum(q) + (unit === "kg" ? " kg" : " szt.");
-const hasCovers = v => v.big != null && v.small != null;
-const fmtEntry = v => hasCovers(v) ? fmtQty(v.kg, "kg") + " · poszwy duże " + fmtNum(v.big) + ", małe " + fmtNum(v.small) + " (" + fmtQty(v.qty, "szt") + ")"
+const partsTxt = (v, sep) => partNames(v.item ?? v.label, v.parts.length).map((n, i) => n + " " + fmtNum(v.parts[i])).join(sep);
+const fmtEntry = v => hasParts(v) ? fmtQty(v.kg, "kg") + " · " + partsTxt(v, ", ") + " (" + fmtQty(v.qty, "szt") + ")"
   : v.unit === "szt_kg" ? fmtQty(v.qty, "szt") + " · " + fmtQty(v.kg, "kg") : fmtQty(v.qty, v.unit);
-const sayEntry = v => hasCovers(v) ? fmtNum(v.kg) + " kilogramów, poszwy duże " + fmtNum(v.big) + ", małe " + fmtNum(v.small)
+const sayEntry = v => hasParts(v) ? fmtNum(v.kg) + " kilogramów, " + partsTxt(v, ", ")
   : v.unit === "szt_kg" ? fmtNum(v.qty) + " sztuk, " + fmtNum(v.kg) + " kilogramów" : fmtNum(v.qty) + (v.unit === "kg" ? " kilogramów" : "");
 const r2 = x => Math.round(x * 100) / 100;
 // liczby z wypowiedzi -> wpis; sztuki w całości, kilogramy z dokładnością do 0,01
@@ -541,7 +556,10 @@ async function deviceHints() {
     return { model: v.model || undefined, platform: v.platform || undefined, platformVersion: v.platformVersion || undefined };
   } catch (e) { return undefined; }
 }
-const plain = list => list.map(({ client, item, qty, unit, kg, big, small }) => ({ client, item, qty, unit: unit || "szt", ...(unit === "szt_kg" ? { kg } : {}), ...(big != null && small != null ? { big, small } : {}) }));
+const plain = list => list.map(({ client, item, qty, unit, kg, parts, big, small }) => {
+  const p = Array.isArray(parts) && parts.length >= 2 ? parts : big != null && small != null ? [big, small] : null; // big/small: stary zapis pościeli
+  return { client, item, qty, unit: unit || "szt", ...(unit === "szt_kg" ? { kg } : {}), ...(p && unit === "szt_kg" ? { parts: p } : {}) };
+});
 // zapis wypranego prania na magazyn
 async function finishRoute(spoken) {
   if (!local.route.length) { if (spoken) await say("Lista jest pusta"); else bigAsk("Lista jest pusta.", { no: null }); return; }
@@ -805,7 +823,7 @@ function renderList(kind) {
       ? `<label class='row small' style='gap:6px;cursor:pointer'><input type='checkbox' data-u style='width:20px;height:20px' ${x.billKg ? "checked" : ""}> rozliczany w kg</label>`
       : `<span class='small'>rozliczany w ${x.billKg ? "kg" : "sztukach"}</span>`) : "";
     const canEdit = kind === "c" || local.isAdmin;
-    const covers = kind === "c" ? `<label class='row small' style='gap:6px;cursor:pointer' title='Przy pościeli pytaj o poszwy duże i małe'><input type='checkbox' data-cv style='width:20px;height:20px' ${x.splitCovers ? "checked" : ""}> pościel: poszwy duże/małe</label>` : "";
+    const covers = kind === "c" ? `<label class='row small' style='gap:6px;cursor:pointer' title='Pościel: poszwy duże i małe; prześcieradła: małe, duże, frotte; ręczniki: małe, duże, stopki'><input type='checkbox' data-cv style='width:20px;height:20px' ${x.splitCovers ? "checked" : ""}> rozmiary: pościel, prześcieradła, ręczniki</label>` : "";
     const geo = kind === "c" ? `<br><span class='small'>📞 ${x.phones?.length ? x.phones.map(fmtPhone).map(esc).join(", ") : "brak telefonu"}</span><br><span class='small'>✉️ ${x.email ? esc(x.email) : "brak e-maila"}</span><br><span class='small'>${x.location ? locText(x.location) : "📍 brak lokalizacji"}</span>` : "";
     const geoBtns = kind === "c" ? `<select data-line title='Trasa kierowcy' ${local.isAdmin ? "" : "disabled"}>${lineOptions(x.lineId)}</select>` + (local.isAdmin ? `<button class='btn' data-p>Cennik</button>` : "") + geoButton(x.id, !!x.location) + (x.location ? "<button class='btn del' data-gx>Usuń lokalizację</button>" : "") : "";
     li.innerHTML = `<span><b>${esc(x.name)}</b>${geo}</span><span class='row' style='justify-content:flex-end'>${covers}${geoBtns}${bill}${canEdit ? "<button class='btn' data-e>Edytuj</button><button class='btn del' data-d>Usuń</button>" : ""}</span>`;
@@ -1284,19 +1302,21 @@ $("#tAllItems").onclick = () => { touch.allItems = !touch.allItems; renderTouch(
 // okno ilości: duża klawiatura numeryczna; dla „szt.+kg” dwa pola
 // opts: { max: {qty, kg} – najwyżej tyle (stan magazynu), fill: wartości na start, ok: napis przycisku, onAdd(entry) }
 const q = { client: null, item: null, fields: [], active: "", opts: {} };
-const FIELD = { szt: "Sztuki", kg: "Kilogramy", big: "Poszwy duże", small: "Poszwy małe" };
+const FIELD = { szt: "Sztuki", kg: "Kilogramy" };
+const fieldLabel = f => FIELD[f] || cap(partNames(q.item && q.item.name, 3)[+f.slice(1)]); // p0, p1, p2 = rozmiary
 const numTxt = n => String(n).replace(".", ",");
 function openQty(c, it, opts = {}) {
   const u = unitOfItem(it);
   const split = !opts.max && splitFor(c, it);
-  Object.assign(q, { client: c, item: it, opts, split, fields: split ? ["kg", "big", "small"] : u === "szt_kg" ? ["szt", "kg"] : [u], active: split || u === "kg" ? "kg" : "szt" });
+  const sizeFields = split ? sizeGroup(it.name).parts.map((_, i) => "p" + i) : [];
+  Object.assign(q, { client: c, item: it, opts, split, fields: split ? ["kg", ...sizeFields] : u === "szt_kg" ? ["szt", "kg"] : [u], active: split || u === "kg" ? "kg" : "szt" });
   $("#qOk").textContent = opts.ok || "Dodaj";
   $("#qClient").textContent = c.name;
   $("#qTitle").textContent = it.name;
   $("#qErr").textContent = "";
-  const fill = f => { const v = opts.fill && (f === "big" ? opts.fill.big : f === "small" ? opts.fill.small : f === "kg" && (u === "szt_kg" || split) ? opts.fill.kg : opts.fill.qty); return v ? numTxt(v) : ""; };
+  const fill = f => { const v = opts.fill && (/^p\d$/.test(f) ? opts.fill.parts?.[+f[1]] : f === "kg" && (u === "szt_kg" || split) ? opts.fill.kg : opts.fill.qty); return v ? numTxt(v) : ""; };
   const maxTxt = f => { if (!opts.max) return ""; const v = f === "kg" && u === "szt_kg" ? opts.max.kg : opts.max.qty; return ` <span class='small'>(w magazynie ${fmtNum(v)})</span>`; };
-  $("#qFields").innerHTML = q.fields.map(f => `<div class='qField' data-f='${f}'><label for='q_${f}'>${FIELD[f]}${maxTxt(f)}</label><input id='q_${f}' inputmode='none' autocomplete='off' placeholder='0' value='${fill(f)}'></div>`).join("");
+  $("#qFields").innerHTML = q.fields.map(f => `<div class='qField' data-f='${f}'><label for='q_${f}'>${esc(fieldLabel(f))}${maxTxt(f)}</label><input id='q_${f}' inputmode='none' autocomplete='off' placeholder='0' value='${fill(f)}'></div>`).join("");
   $("#qFields").querySelectorAll(".qField").forEach(el => {
     const f = el.dataset.f, inp = el.querySelector("input");
     el.onclick = () => { q.active = f; markQ(); };
@@ -1337,10 +1357,11 @@ function addFromQty() {
   const pcs = Math.round(val("szt")), kg = r2(val("kg"));
   let e;
   if (q.split) {
-    const big = Math.round(val("big")), small = Math.round(val("small"));
+    const parts = q.fields.filter(f => f !== "kg").map(f => Math.round(val(f)));
+    const sum = parts.reduce((x, y) => x + y, 0);
     if (!kg) { $("#qErr").textContent = "Podaj kilogramy."; q.active = "kg"; markQ(); return; }
-    if (!(big + small)) { $("#qErr").textContent = "Podaj poszwy duże i małe."; q.active = "big"; markQ(); return; }
-    e = { unit: "szt_kg", qty: big + small, kg, big, small };
+    if (!sum) { $("#qErr").textContent = "Podaj liczby sztuk w rozmiarach."; q.active = "p0"; markQ(); return; }
+    e = { unit: "szt_kg", qty: sum, kg, parts };
   } else if (u === "szt_kg") {
     if (!pcs || !kg) { $("#qErr").textContent = !pcs ? "Podaj liczbę sztuk." : "Podaj kilogramy."; q.active = !pcs ? "szt" : "kg"; markQ(); return; }
     e = { unit: u, qty: pcs, kg };
@@ -1506,10 +1527,17 @@ function doPrint(html, pageSize, kind) {
 // Komenda głosowa „drukuj etykiety” albo przycisk 🏷 przy stanie magazynu; etykieta testowa w Ustawieniach.
 const LABEL_SIZE = "57mm 32mm";
 const fitPt = (text, maxPt, widthChars) => Math.max(7, Math.min(maxPt, Math.floor(maxPt * widthChars / Math.max(text.length, 1))));
+// treść etykiety; rozmiary (pościel, prześcieradła, ręczniki) w kolumnie, każdy w osobnym wierszu
+function labelItems(e) {
+  if (!hasParts(e)) return e.item + " " + fmtEntry(e);
+  const names = partNames(e.item, e.parts.length);
+  return e.item + " " + fmtQty(e.kg, "kg") + " · " + fmtQty(e.qty, "szt") + "\n" + names.map((n, i) => e.parts[i] ? n + " " + fmtNum(e.parts[i]) : "").filter(Boolean).join("\n");
+}
 function labelHtml({ no, line, client, items, date }) {
+  const col = items.includes("\n");
   return `<div class="lbl"><div class="lbTop">${no != null ? `<span class="lbNo">${esc(String(no))}</span>` : ""}<span class="lbLine">${esc(line || "")}</span><span>${esc(date)}</span></div>` +
-    `<div class="lbClient" style="font-size:${fitPt(client, 15, 14)}pt">${esc(client)}</div>` +
-    `<div class="lbItems" style="font-size:${items.length > 60 ? 6.5 : 8}pt">${esc(items)}</div></div>`;
+    `<div class="lbClient" style="font-size:${fitPt(client, col ? 12 : 15, col ? 17 : 14)}pt${col ? ";max-height:7mm" : ""}">${esc(client)}</div>` +
+    `<div class="lbItems" style="font-size:${col ? 7 : items.length > 60 ? 6.5 : 8}pt${col ? ";max-height:13mm" : ""}">${esc(items)}</div></div>`;
 }
 const shortDate = d => d.toLocaleDateString("pl-PL", { day: "2-digit", month: "2-digit" }) + "\u2003\u2003" + d.toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" });
 async function printLabels(spoken) {
@@ -1525,7 +1553,7 @@ async function printLabels(spoken) {
   const rank = name => { const c = cl(name); return c && lineOrder.has(c.lineId) ? lineOrder.get(c.lineId) : 999; };
   const pk = [...st.packages].sort((a, b) => rank(a.client) - rank(b.client) || a.client.localeCompare(b.client, "pl") || (a.no ?? 0) - (b.no ?? 0));
   // data na etykiecie = przyjęcie paczki na magazyn
-  const list = pk.map(p => ({ no: p.no ?? undefined, line: lineOfClient(p.client) || "bez trasy", client: p.client, date: shortDate(new Date(p.date)), items: p.item + " " + fmtEntry(p) }));
+  const list = pk.map(p => ({ no: p.no ?? undefined, line: lineOfClient(p.client) || "bez trasy", client: p.client, date: shortDate(new Date(p.date)), items: labelItems(p) }));
   log("Etykiety: " + list.length, "ok");
   if (spoken) await say("Drukuję etykiety", { thenListen: false });
   printLabelData(list);
@@ -1548,7 +1576,7 @@ async function printLabelData(list) {
 }
 function printEntryLabels(entries) {
   const date = shortDate(new Date());
-  printLabelData(entries.map(e => ({ no: e.no ?? undefined, line: lineOfClient(e.client) || "bez trasy", client: e.client, date, items: e.item + " " + fmtEntry(e) })));
+  printLabelData(entries.map(e => ({ no: e.no ?? undefined, line: lineOfClient(e.client) || "bez trasy", client: e.client, date, items: labelItems(e) })));
 }
 function printTestLabel() {
   const c = cat().clients[0];
@@ -1640,7 +1668,7 @@ const lineName = id => id === ALL ? "Wszyscy klienci" : id === NONE ? "Klienci b
 function available() {
   const m = new Map();
   for (const s of st.stock) m.set(skey(s.client, s.item, s.unit), { ...s });
-  const take = r => { const cur = m.get(skey(r.client, r.item, r.unit)); if (cur) { cur.qty = r2(cur.qty - r.qty); cur.kg = r2(cur.kg - (r.kg || 0)); if (hasCovers(cur) && hasCovers(r)) { cur.big -= r.big; cur.small -= r.small; } } };
+  const take = r => { const cur = m.get(skey(r.client, r.item, r.unit)); if (cur) { cur.qty = r2(cur.qty - r.qty); cur.kg = r2(cur.kg - (r.kg || 0)); if (hasParts(cur) && hasParts(r)) cur.parts = cur.parts.map((v, i) => v - (r.parts[i] || 0)); } };
   local.drv.route.forEach(take);
   local.pending.filter(p => p.kind !== "magazyn" && !p.saved).forEach(p => (p.route || []).forEach(take));
   return [...m.values()].filter(s => s.qty > 0 || s.kg > 0);
@@ -1722,7 +1750,7 @@ function renderDriveItems(c) {
     b.className = "tile" + (done ? " done" : "");
     b.innerHTML = `<span>${esc(s.item)}</span><span class='sub'>w magazynie: ${fmtEntry(s)}</span><span class='sub'>dotknij – zabierz całość</span>` + (done ? `<span class='got'>✓ w trasie ${fmtEntry(done)}</span>` : "");
     // kierowca zabiera zawsze całość tego, co jest w magazynie (bez wpisywania mniejszej ilości)
-    b.onclick = () => s.qty <= 0 ? bigAlert(`„${s.item}”: w magazynie nie ma sztuk do zabrania. Kierownik pralni może poprawić stan magazynu.`) : drvAdd(c, s.item, s.unit === "szt_kg" ? { unit: s.unit, qty: s.qty, kg: s.kg, ...(hasCovers(s) ? { big: s.big, small: s.small } : {}) } : { unit: s.unit, qty: s.qty });
+    b.onclick = () => s.qty <= 0 ? bigAlert(`„${s.item}”: w magazynie nie ma sztuk do zabrania. Kierownik pralni może poprawić stan magazynu.`) : drvAdd(c, s.item, s.unit === "szt_kg" ? { unit: s.unit, qty: s.qty, kg: s.kg, ...(hasParts(s) ? { parts: [...s.parts] } : {}) } : { unit: s.unit, qty: s.qty });
     box.append(b);
   }
   // to, co już w całości zabrane
@@ -1739,7 +1767,7 @@ $("#dAll").onclick = () => {
   const c = drv.client; if (!c) return;
   for (const s of available().filter(x => x.client === c.name)) {
     if (s.qty <= 0) continue;
-    drvAdd(c, s.item, s.unit === "szt_kg" ? { unit: s.unit, qty: s.qty, kg: s.kg, ...(hasCovers(s) ? { big: s.big, small: s.small } : {}) } : { unit: s.unit, qty: s.qty });
+    drvAdd(c, s.item, s.unit === "szt_kg" ? { unit: s.unit, qty: s.qty, kg: s.kg, ...(hasParts(s) ? { parts: [...s.parts] } : {}) } : { unit: s.unit, qty: s.qty });
   }
 };
 $("#dBack").onclick = () => { drv.client = null; renderDrive(); };

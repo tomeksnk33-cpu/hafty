@@ -6,6 +6,7 @@ import { LaundryCatalogKind, LaundryStockKind, LaundryUnit } from "@/generated/p
 import { prisma } from "@/lib/db";
 import { DELETE_PASSWORD, laundryUser } from "@/lib/pralnia/access";
 import { describeDevice } from "@/lib/pralnia/device";
+import { partsCols, partsIn } from "@/lib/pralnia/stock";
 import { mailErrorText } from "@/lib/mail";
 import { mailConfigured, sendMail } from "@/lib/pralnia/mail";
 import { renderRouteMail } from "@/lib/pralnia/summary";
@@ -34,7 +35,8 @@ const routeSchema = z.object({
         unit: z.enum(["szt", "kg", "szt_kg"]).optional(),
         /** Waga dla asortymentu liczonego w sztukach i kilogramach. */
         kg: z.number().finite().nonnegative().max(100_000).optional(),
-        /** Pościel z podziałem: poszwy duże i małe zabrane z magazynu. */
+        /** Podział na rozmiary zabrany z magazynu; `big`/`small` = stary zapis pościeli. */
+        parts: z.array(z.number().int().nonnegative().max(100_000)).min(2).max(3).optional(),
         big: z.number().int().nonnegative().max(100_000).optional(),
         small: z.number().int().nonnegative().max(100_000).optional(),
       }),
@@ -139,7 +141,7 @@ export async function POST(request: Request) {
         // kilogramy z dokładnością do 0,01, sztuki w całości
         quantity: kgOnly ? Math.round(line.qty * 100) / 100 : Math.round(line.qty),
         weightKg: unit === LaundryUnit.SZT_KG ? Math.round((line.kg ?? 0) * 100) / 100 : null,
-        covers: line.big !== undefined && line.small !== undefined ? { big: line.big, small: line.small } : null,
+        covers: unit === LaundryUnit.SZT_KG ? partsIn(line) : null,
       };
     });
 
@@ -162,8 +164,7 @@ export async function POST(request: Request) {
               unit: e.unit,
               quantity: -e.quantity,
               weightKg: e.weightKg === null ? null : -e.weightKg,
-              coversBig: e.covers ? -e.covers.big : null,
-              coversSmall: e.covers ? -e.covers.small : null,
+              ...partsCols(e.covers, -1),
               workerName: user.name,
               userId: user.id,
             })),
