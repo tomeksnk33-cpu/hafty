@@ -11,14 +11,33 @@ export const unitIn = (unit: "szt" | "kg" | "szt_kg" | undefined) =>
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
-export type StockRow = { client: string; item: string; unit: "szt" | "kg" | "szt_kg"; qty: number; kg: number; big?: number; small?: number };
+export type StockRow = { client: string; item: string; unit: "szt" | "kg" | "szt_kg"; qty: number; kg: number; parts?: number[] };
+
+type PartCols = { part1: number | null; part2: number | null; part3: number | null };
+
+/**
+ * Podział na rozmiary (pościel: poszwy duże/małe; prześcieradła: małe/duże/frotte; ręczniki: małe/duże/stopki).
+ * Wejście: `parts` albo stare `big`/`small` (wpisy czekające na urządzeniach). null = bez podziału.
+ */
+export function partsIn(e: { parts?: number[]; big?: number; small?: number }): number[] | null {
+  if (e.parts && e.parts.length >= 2) return e.parts.slice(0, 3);
+  if (e.big !== undefined && e.small !== undefined) return [e.big, e.small];
+  return null;
+}
+export const partsCols = (p: number[] | null, sign = 1): PartCols => ({
+  part1: p ? sign * p[0] : null,
+  part2: p ? sign * p[1] : null,
+  part3: p && p.length > 2 ? sign * p[2] : null,
+});
+export const partsOut = (m: PartCols): { parts?: number[] } =>
+  m.part1 !== null && m.part2 !== null ? { parts: [m.part1, m.part2, ...(m.part3 !== null ? [m.part3] : [])] } : {};
 
 /** Stan magazynu czystego prania: klient + asortyment + jednostka, bez zerowych pozycji. */
 export async function currentStock(where: { clientName?: string; itemName?: string; unit?: LaundryUnit } = {}) {
   const groups = await prisma.laundryStockMove.groupBy({
     by: ["clientName", "itemName", "unit"],
     where,
-    _sum: { quantity: true, weightKg: true, coversBig: true, coversSmall: true },
+    _sum: { quantity: true, weightKg: true, part1: true, part2: true, part3: true },
   });
 
   return groups
@@ -29,8 +48,10 @@ export async function currentStock(where: { clientName?: string; itemName?: stri
         unit: unitOut(g.unit),
         qty: r2(g._sum.quantity ?? 0),
         kg: r2(g._sum.weightKg ?? 0),
-        // pościel z podziałem na poszwy duże i małe
-        ...(g._sum.coversBig || g._sum.coversSmall ? { big: g._sum.coversBig ?? 0, small: g._sum.coversSmall ?? 0 } : {}),
+        // podział na rozmiary (pościel, prześcieradła, ręczniki)
+        ...(g._sum.part1 || g._sum.part2 || g._sum.part3
+          ? partsOut({ part1: g._sum.part1 ?? 0, part2: g._sum.part2 ?? 0, part3: g._sum.part3 })
+          : {}),
       }),
     )
     .filter((s) => s.qty !== 0 || s.kg !== 0)
@@ -44,8 +65,7 @@ export type StockPackage = {
   unit: "szt" | "kg" | "szt_kg";
   qty: number;
   kg: number;
-  big?: number;
-  small?: number;
+  parts?: number[];
   worker: string;
   date: Date;
 };
@@ -78,8 +98,9 @@ export async function stockPackages(stock?: StockRow[]): Promise<StockPackage[]>
       unit: true,
       quantity: true,
       weightKg: true,
-      coversBig: true,
-      coversSmall: true,
+      part1: true,
+      part2: true,
+      part3: true,
       workerName: true,
       createdAt: true,
     },
@@ -98,7 +119,7 @@ export async function stockPackages(stock?: StockRow[]): Promise<StockPackage[]>
       unit: unitOut(m.unit),
       qty: m.quantity,
       kg: m.weightKg ?? 0,
-      ...(m.coversBig !== null && m.coversSmall !== null ? { big: m.coversBig, small: m.coversSmall } : {}),
+      ...partsOut(m),
       worker: m.workerName,
       date: m.createdAt,
     }));
