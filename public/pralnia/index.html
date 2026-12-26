@@ -31,6 +31,7 @@ header a{color:inherit;text-decoration:none}
 nav{display:flex;background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:48px;z-index:4}
 nav button{flex:1;border:0;background:none;color:var(--muted);padding:12px 4px;font:inherit;font-size:14px;border-bottom:3px solid transparent}
 nav button.on{color:var(--accent);border-bottom-color:var(--accent);font-weight:600}
+@media (max-width:560px){nav{overflow-x:auto;scrollbar-width:none}nav button{flex:1 0 auto;padding:12px 8px}}
 main{max-width:720px;margin:0 auto;padding:16px}
 section{display:none} section.on{display:block}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:14px}
@@ -217,6 +218,17 @@ dialog#gDialog::backdrop,dialog#stDialog::backdrop,dialog#stRecentDlg::backdrop{
 .logout:hover{background:rgba(255,255,255,.28)}
 dialog#askDlg{border:0;border-radius:20px;background:var(--card);color:var(--ink);padding:clamp(20px,2.5vw,40px);width:min(720px,calc(100vw - 24px))}
 dialog#askDlg::backdrop{background:rgba(0,0,0,.5)}
+.scanBtn{display:block;width:100%;font-size:clamp(18px,2vw,24px);padding:16px;margin:0 0 12px;border-radius:14px}
+dialog#scanDlg{border:0;border-radius:16px;background:#111;color:#fff;padding:12px;width:min(560px,calc(100vw - 16px));max-height:calc(100vh - 16px);overflow:auto}
+dialog#scanDlg::backdrop{background:rgba(0,0,0,.7)}
+#scanBox{position:relative;width:100%;aspect-ratio:1;background:#000;border-radius:12px;overflow:hidden}
+#scanBox video{width:100%;height:100%;object-fit:cover}
+#scanBox .frame{position:absolute;inset:15%;border:4px solid rgba(255,255,255,.85);border-radius:14px;transition:border-color .2s}
+#scanBox.ok .frame{border-color:#2ecc71}#scanBox.bad .frame{border-color:#e74c3c}
+#scanMsg{font-size:20px;font-weight:700;margin:10px 0 6px;min-height:2.6em}
+#scanMsg.ok{color:#2ecc71}#scanMsg.bad{color:#ff7b6b}
+#scanList{font-size:15px;opacity:.9;margin:0 0 10px;padding-left:20px}
+#scanDlg .btn{font-size:20px;padding:14px;width:100%}
 #askText{font-size:clamp(20px,1.9vw,30px);font-weight:700;white-space:pre-line;margin:0 0 16px;text-align:center}
 #askInput{width:100%;font-size:clamp(20px,1.8vw,30px);padding:14px 16px;border-radius:14px}
 #askDlg .bigBtns{display:grid;grid-template-columns:1fr 2fr;gap:14px;margin-top:20px}
@@ -311,6 +323,7 @@ dialog#askDlg::backdrop{background:rgba(0,0,0,.5)}
 <section id="trasa">
   <div class="trasaGrid">
   <div class="trasaMain">
+  <button class="btn pri scanBtn" id="dScan">📷 Skanuj kod QR paczki</button>
   <div class="card touch" id="dLineStep">
     <h2 class="tStep">1. Na jaką trasę jedziesz?</h2>
     <div class="tiles" id="dLines"></div>
@@ -523,6 +536,12 @@ dialog#askDlg::backdrop{background:rgba(0,0,0,.5)}
 </section>
 </main>
 <div id="printArea"></div>
+<dialog id="scanDlg">
+  <div id="scanBox"><video id="scanVideo" playsinline muted></video><div class="frame"></div></div>
+  <div id="scanMsg">Nakieruj aparat na kod QR z etykiety paczki.</div>
+  <ol id="scanList"></ol>
+  <button class="btn pri" id="scanDone">Gotowe</button>
+</dialog>
 <script src="/pralnia/qrcode.js"></script>
 <script src="/pralnia/app.js"></script>
 <script src="/pralnia/osk.js"></script>

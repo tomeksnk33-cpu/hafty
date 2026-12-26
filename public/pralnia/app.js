@@ -1850,6 +1850,102 @@ function renderDriveSummary() {
 }
 $("#dCopy").onclick = () => { navigator.clipboard?.writeText(summaryText(local.drv.route)); };
 $("#dClear").onclick = async () => { if (await bigYes("Usunąć wszystkie wpisy bieżącej trasy? Pranie wróci do magazynu.")) { local.drv.route = []; local.drv.routeId = null; drv.client = null; save(); renderDrive(); } };
+// ---------- skanowanie kodu QR z etykiety (telefon kierowcy) ----------
+// kod QR zawiera adres …/pralnia?p=<nr paczki>; sam numer też jest przyjmowany
+const scanNo = text => { const t = String(text || "").trim(); const m = t.match(/[?&]p=(\d+)/) || t.match(/^(\d+)$/); return m ? +m[1] : null; };
+function scanBeep(ok) {
+  try { navigator.vibrate?.(ok ? 80 : [60, 60, 60]); } catch (e) {}
+  try {
+    const a = scanBeep.ctx || (scanBeep.ctx = new (window.AudioContext || window.webkitAudioContext)());
+    const o = a.createOscillator(), g = a.createGain(); o.frequency.value = ok ? 1200 : 300; g.gain.value = .15;
+    o.connect(g); g.connect(a.destination); o.start(); o.stop(a.currentTime + (ok ? .12 : .35));
+  } catch (e) {}
+}
+// dodaje paczkę do bieżącej trasy kierowcy; zwraca {ok, msg}
+async function drvAddPackage(no) {
+  const sent = local.pending.filter(p => p.kind !== "magazyn" && !p.saved).some(p => (p.route || []).some(r => r.pkg === no));
+  if (sent) return { ok: false, msg: `Paczka nr ${no} jest już w wysłanej trasie.` };
+  const inRoute = local.drv.route.find(r => r.pkg === no);
+  if (inRoute) return { ok: false, msg: `Paczka nr ${no} (${inRoute.client}) jest już w trasie.` };
+  let p = st.packages.find(x => x.no === no);
+  if (!p) { await loadStock(); p = st.packages.find(x => x.no === no); }
+  if (!p) return { ok: false, msg: `Paczki nr ${no} nie ma w magazynie (już wydana albo usunięta).` };
+  const c = cat().clients.find(x => x.name === p.client);
+  if (!c) return { ok: false, msg: `Paczka nr ${no}: nie znam klienta „${p.client}”.` };
+  const other = local.drv.line && !inLine(c, local.drv.line);
+  if (!local.drv.line) local.drv.line = c.lineId || ALL;
+  drvAdd(c, p.item, pkgEntry(p));
+  return { ok: true, msg: `✓ Paczka nr ${no} – ${c.name}, ${p.item} ${fmtEntry(p)}` + (other ? " (klient z innej trasy)" : "") };
+}
+const scan = { stream: null, timer: 0, last: "", lastAt: 0, busy: false, det: null, cv: null, n: 0 };
+function loadJsQr() {
+  if (window.jsQR) return Promise.resolve();
+  return loadJsQr.p || (loadJsQr.p = new Promise((ok, bad) => { const s = document.createElement("script"); s.src = "/pralnia/jsqr.js"; s.onload = ok; s.onerror = () => { loadJsQr.p = null; bad(new Error("brak programu do kodów")); }; document.head.append(s); }));
+}
+async function scanFrame() {
+  const v = $("#scanVideo");
+  if (!scan.stream || v.readyState < 2 || scan.busy) return;
+  scan.busy = true;
+  try {
+    let text = null;
+    if (scan.det) { const r = await scan.det.detect(v); text = r[0]?.rawValue || null; }
+    else if (window.jsQR) {
+      const w = Math.min(640, v.videoWidth), h = Math.round(v.videoHeight * w / v.videoWidth);
+      const cv = scan.cv || (scan.cv = document.createElement("canvas")); cv.width = w; cv.height = h;
+      const g = cv.getContext("2d", { willReadFrequently: true }); g.drawImage(v, 0, 0, w, h);
+      text = jsQR(g.getImageData(0, 0, w, h).data, w, h, { inversionAttempts: "dontInvert" })?.data || null;
+    }
+    // ten sam kod przed aparatem: nie powtarzamy przez 3 s
+    if (text && (text !== scan.last || Date.now() - scan.lastAt > 3000)) {
+      scan.last = text; scan.lastAt = Date.now();
+      const no = scanNo(text);
+      const r = no == null ? { ok: false, msg: "To nie jest kod paczki z etykiety pralni." } : await drvAddPackage(no);
+      scanBeep(r.ok);
+      $("#scanMsg").textContent = r.msg; $("#scanMsg").className = r.ok ? "ok" : "bad";
+      $("#scanBox").className = r.ok ? "ok" : "bad";
+      setTimeout(() => { if ($("#scanBox").className) $("#scanBox").className = ""; }, 900);
+      if (r.ok) { const li = document.createElement("li"); li.textContent = r.msg.replace(/^✓ /, ""); $("#scanList").prepend(li); scan.n++; }
+    }
+  } catch (e) {}
+  scan.busy = false;
+}
+function scanStop() {
+  clearInterval(scan.timer); scan.timer = 0;
+  if (scan.stream) scan.stream.getTracks().forEach(t => t.stop());
+  scan.stream = null; $("#scanVideo").srcObject = null;
+}
+async function scanOpen() {
+  if (!navigator.mediaDevices?.getUserMedia) { bigAlert("Ta przeglądarka nie ma dostępu do aparatu. Otwórz aplikację w Chrome lub Safari (adres https)."); return; }
+  $("#scanList").innerHTML = ""; scan.n = 0; scan.last = "";
+  $("#scanMsg").textContent = "Uruchamiam aparat…"; $("#scanMsg").className = ""; $("#scanBox").className = "";
+  $("#scanDlg").showModal();
+  loadStock();
+  try {
+    if ("BarcodeDetector" in window && (await BarcodeDetector.getSupportedFormats()).includes("qr_code")) scan.det = new BarcodeDetector({ formats: ["qr_code"] });
+    else { scan.det = null; await loadJsQr(); }
+    scan.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+    if (!$("#scanDlg").open) { scanStop(); return; }
+    const v = $("#scanVideo"); v.srcObject = scan.stream; await v.play();
+    $("#scanMsg").textContent = "Nakieruj aparat na kod QR z etykiety paczki.";
+    scan.timer = setInterval(scanFrame, 200);
+  } catch (e) {
+    scanStop();
+    $("#scanMsg").textContent = e && e.name === "NotAllowedError" ? "Brak zgody na aparat. Zezwól na aparat dla tej strony w ustawieniach przeglądarki i spróbuj ponownie." : "Nie udało się uruchomić aparatu: " + (e?.message || e);
+    $("#scanMsg").className = "bad";
+  }
+}
+$("#dScan").onclick = scanOpen;
+$("#scanDone").onclick = () => $("#scanDlg").close();
+$("#scanDlg").addEventListener("close", () => { scanStop(); renderDrive(); });
+// kod zeskanowany zwykłym aparatem telefonu otwiera /pralnia?p=<nr>: paczka trafia do trasy kierowcy
+async function openedPackage() {
+  const no = scanNo(location.search); if (no == null) return;
+  history.replaceState(null, "", location.pathname + location.hash);
+  if (!local.canDrive) { bigAlert(`Paczka nr ${no}. Do trasy dodaje ją kierowca.`); return; }
+  document.querySelector("nav button[data-tab=trasa]")?.click();
+  const r = await drvAddPackage(no);
+  scanBeep(r.ok); bigAlert(r.msg);
+}
 // ---------- ustawienia pralni (administrator) i data trasy ----------
 const todayKey = () => dk(new Date());
 function applySettings() {
@@ -1933,5 +2029,5 @@ window.addEventListener("online", () => flushPending(false));
 renderList("c"); renderList("a"); ui();
 renderDrive(); renderLines(); applySettings();
 loadHelperPrefs();
-loadCatalog().then(ok => { if (ok) flushPending(false); loadHistory(); loadPickups(); loadStock(); });
+loadCatalog().then(async ok => { if (ok) flushPending(false); loadHistory(); loadPickups(); await loadStock(); if (ok) openedPackage(); });
 window.__pralnia = { handle, parseItems, findClient, local };
