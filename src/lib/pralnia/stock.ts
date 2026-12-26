@@ -72,8 +72,8 @@ export type StockPackage = {
 };
 
 /**
- * Paczki w magazynie: przyjęcia wypranego prania od ostatniego wydania danej pozycji
- * (kierowca zabiera zawsze cały stan), tylko dla pozycji, których stan jest dodatni.
+ * Paczki w magazynie, tylko dla pozycji, których stan jest dodatni: przyjęcia wypranego prania
+ * bez wydania tej paczki (kierowca zaznacza paczki) i po ostatnim starym wydaniu całego stanu pozycji.
  */
 export async function stockPackages(stock?: StockRow[]): Promise<StockPackage[]> {
   const rows = (stock ?? (await currentStock())).filter((s) => s.qty > 0 || s.kg > 0);
@@ -84,10 +84,18 @@ export async function stockPackages(stock?: StockRow[]): Promise<StockPackage[]>
 
   const delivered = await prisma.laundryStockMove.groupBy({
     by: ["clientName", "itemName", "unit"],
-    where: { kind: LaundryStockKind.DELIVERED, clientName: { in: clients } },
+    where: { kind: LaundryStockKind.DELIVERED, clientName: { in: clients }, fromPackageNo: null },
     _max: { createdAt: true },
   });
   const since = new Map(delivered.map((d) => [key(d.clientName, d.itemName, unitOut(d.unit)), d._max.createdAt]));
+  const taken = new Set(
+    (
+      await prisma.laundryStockMove.findMany({
+        where: { kind: LaundryStockKind.DELIVERED, clientName: { in: clients }, fromPackageNo: { not: null } },
+        select: { fromPackageNo: true },
+      })
+    ).map((m) => m.fromPackageNo),
+  );
 
   const washed = await prisma.laundryStockMove.findMany({
     where: { kind: LaundryStockKind.WASHED, clientName: { in: clients } },
@@ -113,7 +121,7 @@ export async function stockPackages(stock?: StockRow[]): Promise<StockPackage[]>
     .filter((m) => {
       const k = key(m.clientName, m.itemName, unitOut(m.unit));
       const after = since.get(k);
-      return open.has(k) && (!after || m.createdAt > after);
+      return open.has(k) && (!after || m.createdAt > after) && !(m.packageNo !== null && taken.has(m.packageNo));
     })
     .map((m) => ({
       no: m.packageNo,

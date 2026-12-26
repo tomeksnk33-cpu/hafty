@@ -553,6 +553,12 @@ async function flushPending(verbose) {
     } catch (e) {
       ok = false;
       if (e.status === 400) { local.pending = local.pending.filter(x => x.id !== p.id); save(); }
+      // paczka zabrana już inną trasą: trasa wraca do kierowcy, żeby ją poprawił
+      if (e.status === 409 && p.kind !== "magazyn") {
+        local.pending = local.pending.filter(x => x.id !== p.id);
+        local.drv.route = [...(p.route || []), ...local.drv.route]; local.drv.routeId = local.drv.routeId || p.id;
+        save(); renderDrive(); bigAlert("⚠ " + e.message);
+      }
       // trasa zapisana, nie poszedł tylko mail — pranie już zeszło z magazynu na serwerze
       if (e.data?.saved && !p.saved) { p.saved = true; save(); }
       if (verbose) log("Nie wysłano: " + e.message, "bad");
@@ -570,9 +576,9 @@ async function deviceHints() {
     return { model: v.model || undefined, platform: v.platform || undefined, platformVersion: v.platformVersion || undefined };
   } catch (e) { return undefined; }
 }
-const plain = list => list.map(({ client, item, qty, unit, kg, parts, big, small }) => {
+const plain = list => list.map(({ client, item, qty, unit, kg, parts, big, small, pkg }) => {
   const p = Array.isArray(parts) && parts.length >= 2 ? parts : big != null && small != null ? [big, small] : null; // big/small: stary zapis pościeli
-  return { client, item, qty, unit: unit || "szt", ...(unit === "szt_kg" ? { kg } : {}), ...(p && unit === "szt_kg" ? { parts: p } : {}) };
+  return { client, item, qty, unit: unit || "szt", ...(unit === "szt_kg" ? { kg } : {}), ...(p && unit === "szt_kg" ? { parts: p } : {}), ...(pkg ? { pkg } : {}) };
 });
 // zapis wypranego prania na magazyn
 async function finishRoute(spoken) {
@@ -1718,7 +1724,7 @@ function renderDriveClients() {
   const av = available();
   const inRoute = new Set(local.drv.route.map(r => r.client));
   const list = cat().clients.filter(c => inLine(c, local.drv.line))
-    .map(c => ({ c, n: av.filter(s => s.client === c.name).length }))
+    .map(c => ({ c, n: av.some(s => s.client === c.name) ? drvOpenCount(c.name) : 0 }))
     .filter(x => x.n > 0 || inRoute.has(x.c.name))
     .sort((a, b) => byUse(a.c, b.c, "visits"));
   const box = $("#dClients"); box.innerHTML = "";
@@ -1727,7 +1733,7 @@ function renderDriveClients() {
     const b = document.createElement("button");
     b.className = "tile" + (inRoute.has(c.name) ? " done" : "");
     b.innerHTML = `<span>${esc(c.name)}</span>` +
-      `<span class='sub'>${n ? `📦 ${n} ${n === 1 ? "pozycja" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? "pozycje" : "pozycji"} w magazynie` : "wszystko już w trasie"}</span>` +
+      `<span class='sub'>${n ? `📦 ${n} ${n === 1 ? "paczka" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? "paczki" : "paczek"} do zabrania` : "wszystko już w trasie"}</span>` +
       (inRoute.has(c.name) ? `<span class='got'>✓ w trasie</span>` : "");
     b.onclick = () => drvPick(c);
     box.append(b);
@@ -1742,38 +1748,67 @@ function drvAdd(c, item, e) {
   local.drv.route.push({ client: c.name, item, ...e, t: Date.now() });
   save(); renderDrive();
 }
+// paczki do zabrania: z serwera, bez tych w niewysłanych trasach (te w bieżącej trasie są zaznaczone)
+function drvPackages(client) {
+  const sent = new Set(local.pending.filter(p => p.kind !== "magazyn" && !p.saved).flatMap(p => (p.route || []).map(r => r.pkg).filter(Boolean)));
+  return st.packages.filter(p => p.client === client && p.no != null && !sent.has(p.no)).sort((x, y) => x.no - y.no);
+}
+const pkgEntry = p => p.unit === "szt_kg" ? { unit: p.unit, qty: p.qty, kg: p.kg, ...(hasParts(p) ? { parts: [...p.parts] } : {}), pkg: p.no } : { unit: p.unit, qty: p.qty, pkg: p.no };
+// pranie bez numeru paczki (korekty, stare przyjęcia): stan minus paczki jeszcze niezaznaczone
+function drvLeftovers(client) {
+  const chosen = new Set(local.drv.route.filter(r => r.client === client && r.pkg).map(r => r.pkg));
+  const open = drvPackages(client).filter(p => !chosen.has(p.no));
+  return available().filter(s => s.client === client).map(s => {
+    const mine = open.filter(p => p.item === s.item && p.unit === s.unit);
+    const qty = r2(s.qty - mine.reduce((a, p) => a + p.qty, 0)), kg = r2(s.kg - mine.reduce((a, p) => a + (p.kg || 0), 0));
+    return { ...s, qty, kg, parts: undefined };
+  }).filter(s => s.qty > 0.001);
+}
+function drvOpenCount(client) {
+  const chosen = new Set(local.drv.route.filter(r => r.pkg).map(r => r.pkg));
+  return drvPackages(client).filter(p => !chosen.has(p.no)).length + drvLeftovers(client).length;
+}
 function renderDriveItems(c) {
   $("#dClientName").textContent = c.name;
-  const list = available().filter(s => s.client === c.name);
-  const got = new Map();
-  for (const r of local.drv.route) if (r.client === c.name) addTo(got, r.item, r);
+  const pk = drvPackages(c.name);
+  const inRoute = new Map(local.drv.route.map((r, i) => [r.client === c.name && r.pkg ? r.pkg : null, i]));
   const box = $("#dItems"); box.innerHTML = "";
-  $("#dAll").hidden = !list.length;
-  for (const s of list) {
-    const done = [...got.values()].find(v => v.label === s.item);
+  // paczki z numerami (jak na wydrukowanym raporcie): dotknięcie zaznacza / odznacza
+  for (const p of pk) {
+    const on = inRoute.has(p.no);
     const b = document.createElement("button");
-    b.className = "tile" + (done ? " done" : "");
-    b.innerHTML = `<span>${esc(s.item)}</span><span class='sub'>w magazynie: ${fmtEntry(s)}</span><span class='sub'>dotknij – zabierz całość</span>` + (done ? `<span class='got'>✓ w trasie ${fmtEntry(done)}</span>` : "");
-    // kierowca zabiera zawsze całość tego, co jest w magazynie (bez wpisywania mniejszej ilości)
-    b.onclick = () => s.qty <= 0 ? bigAlert(`„${s.item}”: w magazynie nie ma sztuk do zabrania. Kierownik pralni może poprawić stan magazynu.`) : drvAdd(c, s.item, s.unit === "szt_kg" ? { unit: s.unit, qty: s.qty, kg: s.kg, ...(hasParts(s) ? { parts: [...s.parts] } : {}) } : { unit: s.unit, qty: s.qty });
+    b.className = "tile pkg" + (on ? " done" : "");
+    b.innerHTML = `<span>${on ? "☑" : "☐"} Paczka nr ${esc(String(p.no))}</span><span class='sub'>${esc(p.item)} · ${fmtEntry(p)}</span>` + (on ? "<span class='got'>✓ w trasie</span>" : "");
+    b.onclick = () => {
+      if (on) { local.drv.route.splice(inRoute.get(p.no), 1); if (!local.drv.route.length) local.drv.routeId = null; save(); renderDrive(); }
+      else drvAdd(c, p.item, pkgEntry(p));
+    };
     box.append(b);
   }
-  // to, co już w całości zabrane
-  for (const v of got.values()) {
-    if (list.some(s => s.item === v.label)) continue;
+  // reszta bez numeru paczki (np. po korekcie stanu): zabiera się całość
+  for (const s of drvLeftovers(c.name)) {
+    const b = document.createElement("button");
+    b.className = "tile";
+    b.innerHTML = `<span>☐ ${esc(s.item)} – bez numeru</span><span class='sub'>${fmtEntry(s)}</span><span class='sub'>dotknij – zabierz całość</span>`;
+    b.onclick = () => drvAdd(c, s.item, s.unit === "szt_kg" ? { unit: s.unit, qty: s.qty, kg: s.kg } : { unit: s.unit, qty: s.qty });
+    box.append(b);
+  }
+  // bez numeru już w trasie
+  for (const r of local.drv.route.filter(r => r.client === c.name && !r.pkg)) {
     const b = document.createElement("button");
     b.className = "tile done"; b.disabled = true;
-    b.innerHTML = `<span>${esc(v.label)}</span><span class='got'>✓ zabrane: ${fmtEntry(v)}</span>`;
+    b.innerHTML = `<span>☑ ${esc(r.item)} – bez numeru</span><span class='got'>✓ w trasie: ${fmtEntry(r)}</span>`;
     box.append(b);
   }
+  $("#dAll").hidden = !drvOpenCount(c.name);
   if (!box.children.length) box.innerHTML = "<div class='empty'>Dla tego klienta nie ma nic w magazynie.</div>";
 }
 $("#dAll").onclick = () => {
   const c = drv.client; if (!c) return;
-  for (const s of available().filter(x => x.client === c.name)) {
-    if (s.qty <= 0) continue;
-    drvAdd(c, s.item, s.unit === "szt_kg" ? { unit: s.unit, qty: s.qty, kg: s.kg, ...(hasParts(s) ? { parts: [...s.parts] } : {}) } : { unit: s.unit, qty: s.qty });
-  }
+  const chosen = new Set(local.drv.route.filter(r => r.pkg).map(r => r.pkg));
+  const left = drvLeftovers(c.name);
+  for (const p of drvPackages(c.name)) if (!chosen.has(p.no)) drvAdd(c, p.item, pkgEntry(p));
+  for (const s of left) drvAdd(c, s.item, s.unit === "szt_kg" ? { unit: s.unit, qty: s.qty, kg: s.kg } : { unit: s.unit, qty: s.qty });
 };
 $("#dBack").onclick = () => { drv.client = null; renderDrive(); };
 $("#dLineBack").onclick = () => { local.drv.line = ""; drv.client = null; save(); renderDrive(); };
@@ -1785,13 +1820,14 @@ function renderDriveSummary() {
   let h = "";
   for (const [c, idx] of byClient) {
     h += `<div class='rClient'>${esc(c)}</div>`;
-    for (const i of idx) { const r = route[i]; h += `<div class='rRow'><span class='nm'>${esc(r.item)}</span><span class='q'>${fmtEntry(r)}</span><button data-del='${i}' aria-label='Usuń wpis' title='Usuń wpis'>✕</button></div>`; }
+    for (const i of idx) { const r = route[i]; h += `<div class='rRow'><span class='nm'>${r.pkg ? "<b>nr " + esc(String(r.pkg)) + "</b> " : ""}${esc(r.item)}</span><span class='q'>${fmtEntry(r)}</span><button data-del='${i}' aria-label='Usuń wpis' title='Usuń wpis'>✕</button></div>`; }
   }
-  h += `<div class='rTotal'>Klientów: <b>${byClient.size}</b> · wpisów: <b>${route.length}</b></div>`;
+  const npk = route.filter(r => r.pkg).length;
+  h += `<div class='rTotal'>Klientów: <b>${byClient.size}</b> · ${npk ? `paczek: <b>${npk}</b>` : `wpisów: <b>${route.length}</b>`}</div>`;
   $("#dSummary").innerHTML = h;
   $("#dSummary").querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
     const r = route[+b.dataset.del]; if (!r) return;
-    if (!await bigYes(`Usunąć z trasy: ${r.client} – ${r.item} ${fmtEntry(r)}? Pranie wróci do magazynu.`)) return;
+    if (!await bigYes(`Usunąć z trasy: ${r.client} – ${r.pkg ? "paczka nr " + r.pkg + ", " : ""}${r.item} ${fmtEntry(r)}? Pranie wróci do magazynu.`)) return;
     route.splice(+b.dataset.del, 1); if (!route.length) local.drv.routeId = null;
     save(); renderDrive();
   });

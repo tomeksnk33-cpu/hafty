@@ -5,6 +5,8 @@ export type RouteLine = {
   quantity: number;
   unit?: Unit;
   weightKg?: number | null;
+  /** Numer zawiezionej paczki. */
+  packageNo?: number | null;
 };
 
 const num = (n: number) => n.toLocaleString("pl-PL", { maximumFractionDigits: 2 });
@@ -16,7 +18,7 @@ export function formatQty(quantity: number, unit: Unit = "SZT", weightKg?: numbe
   return `${num(quantity)} szt.`;
 }
 
-type Totals = Map<string, { quantity: number; weightKg: number; unit: Unit }>;
+type Totals = Map<string, { quantity: number; weightKg: number; unit: Unit; packages: number[] }>;
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -24,7 +26,8 @@ function add(map: Totals, line: RouteLine) {
   const unit = line.unit ?? "SZT";
   // ta sama nazwa w dwóch jednostkach (zmiana w asortymencie) liczy się osobno
   const key = `${line.itemName}\u0000${unit}`;
-  const cur = map.get(key) ?? { quantity: 0, weightKg: 0, unit };
+  const cur = map.get(key) ?? { quantity: 0, weightKg: 0, unit, packages: [] };
+  if (line.packageNo != null) cur.packages.push(line.packageNo);
   cur.quantity = r2(cur.quantity + line.quantity);
   cur.weightKg = r2(cur.weightKg + (line.weightKg ?? 0));
   map.set(key, cur);
@@ -84,9 +87,10 @@ export function renderRouteMail({
   for (const [client, items] of byClient) {
     text += `${client}\n`;
     html += `<tr><td colspan="2" style="background:#eef3fa;font-weight:bold">${esc(client)}</td></tr>`;
-    for (const [key, { quantity, unit, weightKg }] of items) {
-      text += `  - ${itemName(key)}: ${formatQty(quantity, unit, weightKg)}\n`;
-      html += `<tr><td style="padding-left:18px;border-bottom:1px solid #eee">${esc(itemName(key))}</td><td align="right" style="border-bottom:1px solid #eee">${esc(formatQty(quantity, unit, weightKg))}</td></tr>`;
+    for (const [key, { quantity, unit, weightKg, packages }] of items) {
+      const pk = packages.length ? ` (paczki nr ${packages.join(", ")})` : "";
+      text += `  - ${itemName(key)}${pk}: ${formatQty(quantity, unit, weightKg)}\n`;
+      html += `<tr><td style="padding-left:18px;border-bottom:1px solid #eee">${esc(itemName(key) + pk)}</td><td align="right" style="border-bottom:1px solid #eee">${esc(formatQty(quantity, unit, weightKg))}</td></tr>`;
     }
     text += "\n";
   }
