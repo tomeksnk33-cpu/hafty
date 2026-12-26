@@ -38,6 +38,8 @@ const routeSchema = z.object({
         /** Podział na rozmiary zabrany z magazynu; `big`/`small` = stary zapis pościeli. */
         parts: z.array(z.number().int().nonnegative().max(100_000)).min(2).max(5).optional(),
         big: z.number().int().nonnegative().max(100_000).optional(),
+        /** Numer zabranej paczki (kierowca zaznacza paczki klienta). */
+        pkg: z.number().int().positive().optional(),
         small: z.number().int().nonnegative().max(100_000).optional(),
       }),
     )
@@ -142,8 +144,22 @@ export async function POST(request: Request) {
         quantity: kgOnly ? Math.round(line.qty * 100) / 100 : Math.round(line.qty),
         weightKg: unit === LaundryUnit.SZT_KG ? Math.round((line.kg ?? 0) * 100) / 100 : null,
         covers: unit === LaundryUnit.SZT_KG ? partsIn(line) : null,
+        packageNo: line.pkg ?? null,
       };
     });
+
+    // paczka zabrana już inną trasą (np. drugi kierowca) — nie wydajemy jej drugi raz
+    const pkgs = entries.flatMap((e) => (e.packageNo === null ? [] : [e.packageNo]));
+    if (pkgs.length) {
+      const dup = await prisma.laundryStockMove.findMany({
+        where: { kind: LaundryStockKind.DELIVERED, fromPackageNo: { in: pkgs } },
+        select: { fromPackageNo: true },
+      });
+      if (dup.length || new Set(pkgs).size !== pkgs.length) {
+        const nos = dup.length ? dup.map((d) => d.fromPackageNo).join(", ") : pkgs.join(", ");
+        return NextResponse.json({ error: `Paczka nr ${nos} jest już zabrana inną trasą. Usuń ją z trasy.` }, { status: 409 });
+      }
+    }
 
     try {
       saved = await prisma.laundryRoute.create({
@@ -165,6 +181,7 @@ export async function POST(request: Request) {
               quantity: -e.quantity,
               weightKg: e.weightKg === null ? null : -e.weightKg,
               ...partsCols(e.covers, -1),
+              fromPackageNo: e.packageNo,
               workerName: user.name,
               userId: user.id,
             })),

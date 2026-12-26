@@ -389,11 +389,14 @@ model LaundryStockMove {
   batchId    String?
   /// Trasa, która zabrała pranie; usunięcie trasy zwraca pranie na magazyn.
   routeId    String?
+  /// Wydanie (DELIVERED) jednej paczki: numer zabranej paczki. Puste = stare wydanie całego stanu pozycji.
+  fromPackageNo Int?
   createdAt  DateTime         @default(now())
 
   route LaundryRoute? @relation(fields: [routeId], references: [id], onDelete: Cascade)
 
   @@index([clientName, itemName])
+  @@index([fromPackageNo])
   @@index([batchId])
   @@index([createdAt])
 }
@@ -479,6 +482,8 @@ model LaundryRouteEntry {
   weightKg   Float?
   /// Jednostka z chwili zapisu trasy — późniejsza zmiana w asortymencie jej nie zmienia.
   unit       LaundryUnit @default(SZT)
+  /// Numer zawiezionej paczki (kierowca zaznacza paczki); puste = bez numeru.
+  packageNo  Int?
 
   route LaundryRoute @relation(fields: [routeId], references: [id], onDelete: Cascade)
 
