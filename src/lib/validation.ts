@@ -135,6 +135,7 @@ export const userCreateSchema = z.object({
   canUseTimeclock: z.boolean(),
   canUseAttendance: z.boolean(),
   canUseLaundrySanok: z.boolean(),
+  canUseStreetAutonomy: z.boolean(),
 });
 
 export const userUpdateSchema = z.object({
@@ -151,6 +152,7 @@ export const userUpdateSchema = z.object({
   canUseTimeclock: z.boolean(),
   canUseAttendance: z.boolean(),
   canUseLaundrySanok: z.boolean(),
+  canUseStreetAutonomy: z.boolean(),
   active: z.boolean(),
 });
 

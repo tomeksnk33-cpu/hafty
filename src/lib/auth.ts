@@ -38,6 +38,8 @@ export type SessionUser = {
   canUseAttendance: boolean;
   /** Dostęp do aplikacji „Pralnia Sanok”. */
   canUseLaundrySanok: boolean;
+  /** Dostęp do aplikacji „STREET AUTONOMY”. */
+  canUseStreetAutonomy: boolean;
   /** Kierownik pralni (lub administrator): klienci, asortyment i grafik pralni, bez cen. */
   canManageLaundry: boolean;
   /** Kierowca pralni (lub administrator): trasa z wydawaniem prania z magazynu. */
@@ -63,6 +65,7 @@ function toSessionUser(user: {
   canUseTimeclock: boolean;
   canUseAttendance: boolean;
   canUseLaundrySanok: boolean;
+  canUseStreetAutonomy: boolean;
   clientId: string | null;
 }): SessionUser {
   if (user.clientId) {
@@ -83,6 +86,7 @@ function toSessionUser(user: {
       canUseTimeclock: false,
       canUseAttendance: false,
       canUseLaundrySanok: false,
+      canUseStreetAutonomy: false,
       canManage: false,
       canSeeMoney: false,
     };
@@ -107,6 +111,7 @@ function toSessionUser(user: {
     canUseTimeclock: isAdmin || user.canUseTimeclock,
     canUseAttendance: isAdmin || user.canUseAttendance,
     canUseLaundrySanok: isAdmin || user.canUseLaundrySanok,
+    canUseStreetAutonomy: isAdmin || user.canUseStreetAutonomy,
     canManage: isAdmin || (canUseEmbroidery && user.canManageRealizations),
     canSeeMoney: isAdmin,
   };
@@ -225,6 +230,7 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
       canUseTimeclock: true,
       canUseAttendance: true,
       canUseLaundrySanok: true,
+      canUseStreetAutonomy: true,
       clientId: true,
       active: true,
     },
@@ -270,6 +276,15 @@ export async function requireLaundrySanokUser() {
   const user = await requireUser();
 
   if (!user.canUseLaundrySanok) redirect("/?brak=pralnia-sanok");
+
+  return user;
+}
+
+/** Wymaga dostępu do aplikacji „STREET AUTONOMY”. Bez niego — powrót do ekranu wyboru aplikacji. */
+export async function requireStreetAutonomyUser() {
+  const user = await requireUser();
+
+  if (!user.canUseStreetAutonomy) redirect("/?brak=street-autonomy");
 
   return user;
 }

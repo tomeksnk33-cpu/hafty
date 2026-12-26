@@ -19,6 +19,7 @@ export type UserDefaults = {
   canUseTimeclock: boolean;
   canUseAttendance: boolean;
   canUseLaundrySanok: boolean;
+  canUseStreetAutonomy: boolean;
   active: boolean;
 };
 
@@ -34,6 +35,7 @@ export const emptyUser: UserDefaults = {
   canUseTimeclock: true,
   canUseAttendance: false,
   canUseLaundrySanok: false,
+  canUseStreetAutonomy: false,
   active: true,
 };
 
@@ -199,6 +201,12 @@ export function UserForm({
                     label: "Pralnia Sanok",
                     hint: "Aplikacja pralni w Sanoku.",
                     defaultChecked: defaults.canUseLaundrySanok,
+                  },
+                  {
+                    name: "canUseStreetAutonomy",
+                    label: "STREET AUTONOMY",
+                    hint: "Aplikacja STREET AUTONOMY.",
+                    defaultChecked: defaults.canUseStreetAutonomy,
                   },
                 ].map((app) => (
                   <tr key={app.name}>

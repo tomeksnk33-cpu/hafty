@@ -24,6 +24,7 @@ export function appsLabel(user: {
   canUseTimeclock: boolean;
   canUseAttendance: boolean;
   canUseLaundrySanok: boolean;
+  canUseStreetAutonomy: boolean;
 }) {
   if (user.role === "ADMIN") return "wszystkie aplikacje";
 
@@ -33,9 +34,10 @@ export function appsLabel(user: {
     user.canUseTimeclock && "rejestrator",
     user.canUseAttendance && "obecność",
     user.canUseLaundrySanok && "pralnia Sanok",
+    user.canUseStreetAutonomy && "STREET AUTONOMY",
   ].filter(Boolean);
 
-  if (apps.length === 5) return "wszystkie aplikacje";
+  if (apps.length === 6) return "wszystkie aplikacje";
   if (apps.length === 0) return "bez dostępu";
 
   return apps.join(", ");

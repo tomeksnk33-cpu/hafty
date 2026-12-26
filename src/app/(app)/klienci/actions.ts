@@ -149,6 +149,7 @@ export async function saveClientAccount(
           canUseTimeclock: false,
           canUseAttendance: false,
           canUseLaundrySanok: false,
+          canUseStreetAutonomy: false,
         },
       });
     }

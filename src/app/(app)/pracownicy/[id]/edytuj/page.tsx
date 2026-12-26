@@ -26,6 +26,7 @@ export default async function EditEmployeePage(props: PageProps<"/pracownicy/[id
       canUseTimeclock: true,
       canUseAttendance: true,
       canUseLaundrySanok: true,
+      canUseStreetAutonomy: true,
       active: true,
     },
   });
@@ -49,6 +50,7 @@ export default async function EditEmployeePage(props: PageProps<"/pracownicy/[id
           canUseTimeclock: user.canUseTimeclock,
           canUseAttendance: user.canUseAttendance,
           canUseLaundrySanok: user.canUseLaundrySanok,
+          canUseStreetAutonomy: user.canUseStreetAutonomy,
           active: user.active,
         }}
         mode="edit"

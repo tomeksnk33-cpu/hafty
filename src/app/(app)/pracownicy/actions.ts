@@ -44,6 +44,7 @@ function readForm(formData: FormData) {
     canUseTimeclock: formData.get("canUseTimeclock") === "on",
     canUseAttendance: formData.get("canUseAttendance") === "on",
     canUseLaundrySanok: formData.get("canUseLaundrySanok") === "on",
+    canUseStreetAutonomy: formData.get("canUseStreetAutonomy") === "on",
     active: formData.get("active") === "on",
   };
 }
@@ -56,8 +57,9 @@ function accessProblem(data: {
   canUseTimeclock: boolean;
   canUseAttendance: boolean;
   canUseLaundrySanok: boolean;
+  canUseStreetAutonomy: boolean;
 }): FormState | null {
-  if (data.role === Role.ADMIN || data.canUseEmbroidery || data.canUseLaundry || data.canUseTimeclock || data.canUseAttendance || data.canUseLaundrySanok) {
+  if (data.role === Role.ADMIN || data.canUseEmbroidery || data.canUseLaundry || data.canUseTimeclock || data.canUseAttendance || data.canUseLaundrySanok || data.canUseStreetAutonomy) {
     return null;
   }
 

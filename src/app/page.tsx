@@ -45,6 +45,13 @@ const apps = [
     mark: "S",
     markClass: "bg-[#7c3aed] text-white",
   },
+  {
+    href: "/street-autonomy",
+    title: "STREET AUTONOMY",
+    description: "Aplikacja w przygotowaniu.",
+    mark: "SA",
+    markClass: "bg-[#0f766e] text-white",
+  },
 ] as const;
 
 export default async function AppChooserPage() {
@@ -59,6 +66,7 @@ export default async function AppChooserPage() {
     "/rejestrator": user.canUseTimeclock,
     "/obecnosc": user.canUseAttendance,
     "/pralnia-sanok": user.canUseLaundrySanok,
+    "/street-autonomy": user.canUseStreetAutonomy,
   };
   const allowed = apps.filter((app) => access[app.href]);
 

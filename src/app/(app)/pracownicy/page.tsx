@@ -26,6 +26,7 @@ export default async function EmployeesPage() {
       canUseTimeclock: true,
       canUseAttendance: true,
       canUseLaundrySanok: true,
+      canUseStreetAutonomy: true,
       active: true,
       _count: { select: { workEntries: true } },
     },

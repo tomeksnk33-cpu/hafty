@@ -40,6 +40,8 @@ model User {
   canUseAttendance      Boolean  @default(false)
   /// Dostęp do aplikacji „Pralnia Sanok”.
   canUseLaundrySanok    Boolean  @default(false)
+  /// Dostęp do aplikacji „STREET AUTONOMY” (/street-autonomy). Administrator ma zawsze.
+  canUseStreetAutonomy  Boolean  @default(false)
   /// Ustawienia stanowiska pralni zapisane na koncie (pedał, drukarka etykiet, zapis od razu),
   /// żeby nie ginęły, gdy przeglądarka czyści dane strony.
   laundryPrefs          Json?
