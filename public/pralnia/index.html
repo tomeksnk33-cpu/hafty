@@ -78,13 +78,16 @@ td.n{text-align:right;width:70px}
   .rpT tfoot td{font-weight:700;border-top:2px solid #000;border-bottom:0}
   .rpSign{display:flex;justify-content:space-between;margin-top:28px}
   body.printing #printArea.lb{font-size:8pt}
-  .lbl{width:57mm;height:32mm;box-sizing:border-box;padding:3mm 3mm;overflow:hidden;display:flex;flex-direction:column;justify-content:center;gap:.6mm;page-break-after:always;break-after:page;font-family:Arial,Helvetica,sans-serif;color:#000}
+  .lbl{position:relative;width:57mm;height:32mm;box-sizing:border-box;padding:3mm 3mm;overflow:hidden;display:flex;flex-direction:column;justify-content:center;gap:.6mm;page-break-after:always;break-after:page;font-family:Arial,Helvetica,sans-serif;color:#000}
   .lbl:last-child{page-break-after:auto;break-after:auto}
   .lbTop{flex:none;display:flex;justify-content:space-between;align-items:baseline;gap:2mm;font-size:7.5pt;font-weight:700;text-transform:uppercase;border-bottom:.4mm solid #000;padding-bottom:.4mm;white-space:nowrap;overflow:hidden}
   .lbNo{font-size:15pt;font-weight:800;line-height:1}
   .lbLine{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
   .lbClient{font-weight:800;line-height:1.05;overflow:hidden;max-height:10mm;flex:none}
   .lbItems{line-height:1.15;overflow:hidden;max-height:8mm;flex:none;white-space:pre-line}
+  .lbl.qr{justify-content:flex-start}
+  .lbl.qr .lbClient,.lbl.qr .lbItems{margin-right:18.5mm}
+  .lbQr{position:absolute;right:3mm;bottom:3mm;width:17mm;height:17mm}
 }
 #pttBadge{position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:50;padding:12px 28px;border-radius:999px;background:#666;color:#fff;font-size:clamp(20px,2vw,30px);font-weight:700;box-shadow:0 6px 24px rgba(0,0,0,.3);pointer-events:none}
 #pttBadge.live{background:var(--ok);animation:p 1.2s infinite}
@@ -489,6 +492,7 @@ dialog#askDlg::backdrop{background:rgba(0,0,0,.5)}
     <p class="small" style="margin:0 0 8px">Dotyczą wszystkich pracowników i urządzeń.</p>
     <label><input type="checkbox" id="aHideVoice" style="width:auto"> Ukryj głosowe wpisywanie (zostaje tylko ekran dotykowy)</label>
     <label><input type="checkbox" id="aHideDate" style="width:auto"> Ukryj wybór daty trasy (trasa zapisuje się z dzisiejszą datą)</label>
+    <label><input type="checkbox" id="aLabelQr" style="width:auto"> Drukuj kod QR na etykiecie (numer paczki, do skanowania telefonem)</label>
     <p class="small" id="aSaved" style="margin:6px 0 0"></p>
   </div>
   <div class="card">
@@ -519,6 +523,7 @@ dialog#askDlg::backdrop{background:rgba(0,0,0,.5)}
 </section>
 </main>
 <div id="printArea"></div>
+<script src="/pralnia/qrcode.js"></script>
 <script src="/pralnia/app.js"></script>
 <script src="/pralnia/osk.js"></script>
 <script src="/kiosk/wylacz.js" defer></script>

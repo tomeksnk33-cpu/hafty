@@ -5,7 +5,7 @@
 # POST /wylacz od strony aplikacji (naglowek Origin z listy ponizej)
 # wylacza komputer po 5 sekundach. GET /ping odpowiada "ok", GET /wersja - wersje.
 # GET /drukarki - lista drukarek Windows (JSON).
-# POST /etykiety - JSON {printer, w, h, labels:[{no, line, date, client, items}]}
+# POST /etykiety - JSON {printer, w, h, labels:[{no, line, date, client, items, qr?}]} (qr = wiersze "0101..")
 #   drukuje etykiety (w x h mm, domyslnie 57 x 32) na wskazanej drukarce.
 # GET /ustawienia, POST /ustawienia - ustawienia stanowiska pralni (JSON) zapisane w pliku obok programu.
 # Instaluje go zainstaluj-wylaczanie.cmd (uruchamianie przy logowaniu do Windows).
@@ -15,7 +15,7 @@ param(
   [string[]]$Origins = @("https://gtm-bukowski.vercel.app")
 )
 
-$Version = "7"
+$Version = "8"
 # ustawienia stanowiska pralni (pedal, drukarka etykiet) - przezywaja czyszczenie danych Chrome
 $PrefsFile = Join-Path $PSScriptRoot "ustawienia-pralni.json"
 Add-Type -AssemblyName System.Drawing
@@ -45,6 +45,10 @@ function Print-Labels($req) {
     $g.TranslateTransform(-[float]($e.PageSettings.HardMarginX * 0.254), -[float]($e.PageSettings.HardMarginY * 0.254))
     $L = $script:lbl[$script:idx]
     $x = 3.0; $cw = $script:lw - 6.0
+    # kod QR (opcja administratora) w prawym dolnym rogu: tekst klienta i asortymentu wezszy
+    $qr = @($L.qr | Where-Object { $_ })
+    $qs = 17.0
+    $tw = if ($qr.Count -gt 0) { $cw - $qs - 1.5 } else { $cw }
     $black = [System.Drawing.Brushes]::Black
     $fTop = New-Object System.Drawing.Font("Arial", 7.0, [System.Drawing.FontStyle]::Bold)
     $topH = $g.MeasureString("Ag", $fTop).Height
@@ -57,22 +61,23 @@ function Print-Labels($req) {
     $size = if ($many) { 10.0 } elseif ($col) { 12.0 } else { 15.0 }
     while ($size -gt 7) {
       $f = New-Object System.Drawing.Font("Arial", $size, [System.Drawing.FontStyle]::Bold)
-      $m = $g.MeasureString($client, $f, [int][Math]::Floor($cw))
+      $m = $g.MeasureString($client, $f, [int][Math]::Floor($tw))
       $one = $g.MeasureString($client, $f)
       $f.Dispose()
-      if ($m.Height -le $cMax -and ($one.Width -le $cw -or $size -le 10)) { break }
+      if ($m.Height -le $cMax -and ($one.Width -le $tw -or $size -le 10)) { break }
       $size -= 1
     }
     $fC = New-Object System.Drawing.Font("Arial", $size, [System.Drawing.FontStyle]::Bold)
-    $ch = [Math]::Min($cMax, $g.MeasureString($client, $fC, [int][Math]::Floor($cw)).Height)
+    $ch = [Math]::Min($cMax, $g.MeasureString($client, $fC, [int][Math]::Floor($tw)).Height)
     $items = [string]$L.items
     $itemPt = if ($many) { 5.8 } elseif ($col) { 7.0 } elseif ($items.Length -gt 60) { 6.5 } else { 7.5 }
     $fItems = New-Object System.Drawing.Font("Arial", $itemPt)
-    $ih = [Math]::Min($(if ($many) { 15.0 } elseif ($col) { 13.0 } else { 8.0 }), $g.MeasureString($items, $fItems, [int][Math]::Floor($cw)).Height)
+    $ih = [Math]::Min($(if ($many) { 15.0 } elseif ($col) { 13.0 } else { 8.0 }), $g.MeasureString($items, $fItems, [int][Math]::Floor($tw)).Height)
     # cala tresc na srodku etykiety w pionie, co najmniej 3 mm od gory i dolu
     $noH = if ($null -ne $L.no -and "$($L.no)" -ne "") { 4.8 } else { $topH }
     $total = $noH + 1.2 + $ch + 0.5 + $ih
     $y = [Math]::Max(3.0, ($script:lh - $total) / 2.0)
+    if ($qr.Count -gt 0) { $y = 3.0 }  # z kodem QR tresc od gory, kod w prawym dolnym rogu
     # numer paczki w lewym gornym rogu, duza czcionka; trasa i data obok (do dolu wiersza)
     $no = if ($null -ne $L.no -and "$($L.no)" -ne "") { [string]$L.no } else { "" }
     $nx = $x; $rowH = $topH
@@ -94,9 +99,19 @@ function Print-Labels($req) {
     $pen = New-Object System.Drawing.Pen([System.Drawing.Color]::Black, 0.4)
     $g.DrawLine($pen, $x, $y, ($x + $cw), $y)
     $y += 1.0
-    $g.DrawString($client, $fC, $black, (New-Object System.Drawing.RectangleF($x, $y, $cw, $ch)))
+    $g.DrawString($client, $fC, $black, (New-Object System.Drawing.RectangleF($x, $y, $tw, $ch)))
     $y += $ch + 0.5
-    $g.DrawString($items, $fItems, $black, (New-Object System.Drawing.RectangleF($x, $y, $cw, $ih)))
+    $g.DrawString($items, $fItems, $black, (New-Object System.Drawing.RectangleF($x, $y, $tw, $ih)))
+    if ($qr.Count -gt 0) {
+      $n = $qr.Count; $mod = $qs / ($n + 4)
+      $qx = $script:lw - 3.0 - $qs + 2 * $mod; $qy = $script:lh - 3.0 - $qs + 2 * $mod
+      for ($r = 0; $r -lt $n; $r++) {
+        $row = [string]$qr[$r]
+        for ($c = 0; $c -lt $row.Length; $c++) {
+          if ($row[$c] -eq [char]'1') { $g.FillRectangle($black, [float]($qx + $c * $mod), [float]($qy + $r * $mod), [float]($mod + 0.02), [float]($mod + 0.02)) }
+        }
+      }
+    }
     $script:idx++
     $e.HasMorePages = $script:idx -lt $script:lbl.Count
   })
