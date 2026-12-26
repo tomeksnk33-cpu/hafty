@@ -1563,10 +1563,25 @@ function labelItems(e) {
   const names = partNames(e.item, e.parts.length);
   return e.item + " " + fmtQty(e.kg, "kg") + " · " + fmtQty(e.qty, "szt") + "\n" + names.map((n, i) => e.parts[i] ? n + " " + fmtNum(e.parts[i]) : "").filter(Boolean).join("\n");
 }
-function labelHtml({ no, line, client, items, date }) {
+// kod QR na etykiecie (opcja administratora): adres pralni z numerem paczki — kierowca skanuje go telefonem
+const qrText = no => location.origin + "/pralnia?p=" + no;
+function qrRows(text) {
+  if (typeof qrcode !== "function") return null;
+  const q = qrcode(0, "M"); q.addData(text); q.make();
+  const n = q.getModuleCount(), rows = [];
+  for (let r = 0; r < n; r++) { let row = ""; for (let c = 0; c < n; c++) row += q.isDark(r, c) ? "1" : "0"; rows.push(row); }
+  return rows;
+}
+function qrSvg(rows) {
+  const n = rows.length, q = 2; // 2 moduły marginesu
+  let d = "";
+  rows.forEach((row, y) => { for (let x = 0; x < n; x++) if (row[x] === "1") d += `M${x + q} ${y + q}h1v1h-1z`; });
+  return `<svg class="lbQr" viewBox="0 0 ${n + 2 * q} ${n + 2 * q}" shape-rendering="crispEdges"><path d="${d}" fill="#000"/></svg>`;
+}
+function labelHtml({ no, line, client, items, date, qr }) {
   const lines = items.split("\n").length, col = lines > 1, many = lines > 4;
-  return `<div class="lbl"><div class="lbTop">${no != null ? `<span class="lbNo">${esc(String(no))}</span>` : ""}<span class="lbLine">${esc(line || "")}</span><span>${esc(date)}</span></div>` +
-    `<div class="lbClient" style="font-size:${fitPt(client, many ? 10 : col ? 12 : 15, many ? 20 : col ? 17 : 14)}pt${col ? ";max-height:" + (many ? 5 : 7) + "mm" : ""}">${esc(client)}</div>` +
+  return `<div class="lbl${qr ? " qr" : ""}">${qr ? qrSvg(qr) : ""}<div class="lbTop">${no != null ? `<span class="lbNo">${esc(String(no))}</span>` : ""}<span class="lbLine">${esc(line || "")}</span><span>${esc(date)}</span></div>` +
+    `<div class="lbClient" style="font-size:${fitPt(client, many ? 10 : col ? 12 : 15, Math.round((many ? 20 : col ? 17 : 14) * (qr ? 0.63 : 1)))}pt${col ? ";max-height:" + (many ? 5 : 7) + "mm" : ""}">${esc(client)}</div>` +
     `<div class="lbItems" style="font-size:${many ? 5.8 : col ? 7 : items.length > 60 ? 6.5 : 8}pt${col ? ";max-height:" + (many ? 15 : 13) + "mm" : ""}">${esc(items)}</div></div>`;
 }
 const shortDate = d => d.toLocaleDateString("pl-PL", { day: "2-digit", month: "2-digit" }) + "\u2003\u2003" + d.toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" });
@@ -1575,6 +1590,7 @@ const shortDate = d => d.toLocaleDateString("pl-PL", { day: "2-digit", month: "2
 const HELPER = "http://127.0.0.1:47800";
 const asciiJson = o => JSON.stringify(o).replace(/[\u007f-\uffff]/g, c => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
 async function printLabelData(list) {
+  if ((local.settings || {}).labelQr) list = list.map(l => l.no != null ? { ...l, qr: qrRows(qrText(l.no)) } : l);
   if (local.labelPrinter) {
     try {
       const ctrl = new AbortController(); const tm = setTimeout(() => ctrl.abort(), 15000);
@@ -1842,7 +1858,7 @@ function applySettings() {
   if (st.hideVoice && running) stop();
   $("#dDateBox").hidden = !!st.hideRouteDate;
   if (!$("#dDate").value) $("#dDate").value = todayKey();
-  $("#aHideVoice").checked = !!st.hideVoice; $("#aHideDate").checked = !!st.hideRouteDate;
+  $("#aHideVoice").checked = !!st.hideVoice; $("#aHideDate").checked = !!st.hideRouteDate; $("#aLabelQr").checked = !!st.labelQr;
 }
 async function saveSettings(body) {
   try { local.settings = await api("ustawienia", { method: "PUT", body }); save(); $("#aSaved").textContent = "Zapisano."; }
@@ -1851,6 +1867,7 @@ async function saveSettings(body) {
 }
 $("#aHideVoice").onchange = e => saveSettings({ hideVoice: e.target.checked });
 $("#aHideDate").onchange = e => saveSettings({ hideRouteDate: e.target.checked });
+$("#aLabelQr").onchange = e => saveSettings({ labelQr: e.target.checked });
 // data trasy: wybrany dzień z obecną godziną (żeby kolejność tras w dniu została); ukryta albo dzisiejsza — teraz
 function routeDate() {
   const v = $("#dDate").value;

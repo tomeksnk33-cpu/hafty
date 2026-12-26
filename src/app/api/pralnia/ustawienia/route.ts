@@ -7,7 +7,7 @@ import { laundryUser } from "@/lib/pralnia/access";
 // Ustawienia pralni dla wszystkich urządzeń. Odczyt zwraca /api/pralnia/katalog;
 // zmienia tylko administrator.
 
-const schema = z.object({ hideVoice: z.boolean().optional(), hideRouteDate: z.boolean().optional() });
+const schema = z.object({ hideVoice: z.boolean().optional(), hideRouteDate: z.boolean().optional(), labelQr: z.boolean().optional() });
 
 export async function PUT(request: Request) {
   const { denied } = await laundryUser({ admin: true });
@@ -24,7 +24,7 @@ export async function PUT(request: Request) {
     where: { id: 1 },
     create: { id: 1, ...parsed.data },
     update: parsed.data,
-    select: { hideVoice: true, hideRouteDate: true },
+    select: { hideVoice: true, hideRouteDate: true, labelQr: true },
   });
   return NextResponse.json(saved);
 }
