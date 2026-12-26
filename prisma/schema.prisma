@@ -840,3 +840,121 @@ model SanokSettings {
   waterPrice Float?
   powerPrice Float?
 }
+
+// ————— STREET AUTONOMY: kolekcje ubrań z logo —————
+
+/// Model asortymentu (np. „Bluza oversize — przód”) ze zdjęciem, na którym umieszcza się logo.
+model StreetModel {
+  id        String   @id @default(cuid())
+  name      String
+  url       String
+  pathname  String
+  /// Wymiary obrazka w pikselach — z nich wynikają proporcje wizualizacji.
+  width     Int
+  height    Int
+  createdAt DateTime @default(now())
+
+  items StreetCollectionItem[]
+
+  @@index([name])
+}
+
+/// Logo z obrazkiem przyciętym do krawędzi (odległości mierzy się od krawędzi logo).
+model StreetLogo {
+  id        String   @id @default(cuid())
+  name      String
+  url       String
+  pathname  String
+  width     Int
+  height    Int
+  createdAt DateTime @default(now())
+
+  placements StreetPlacement[]
+
+  @@index([name])
+}
+
+model StreetCollection {
+  id        String   @id @default(cuid())
+  name      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  items StreetCollectionItem[]
+
+  @@index([createdAt])
+}
+
+/// Model ubrania w kolekcji.
+model StreetCollectionItem {
+  id           String   @id @default(cuid())
+  collectionId String
+  modelId      String
+  createdAt    DateTime @default(now())
+
+  collection StreetCollection  @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  model      StreetModel       @relation(fields: [modelId], references: [id], onDelete: Restrict)
+  placements StreetPlacement[]
+
+  @@index([collectionId, createdAt])
+  @@index([modelId])
+}
+
+/// Logo umieszczone na modelu.
+model StreetPlacement {
+  id       String  @id @default(cuid())
+  itemId   String
+  logoId   String
+  position Int     @default(0)
+  /// Środek logo w procentach szerokości i wysokości obrazka modelu (0–100).
+  x        Float
+  y        Float
+  /// Szerokość logo na wizualizacji, w procentach szerokości obrazka modelu.
+  widthPct Float
+  /// Obrót w stopniach, zgodnie z ruchem wskazówek zegara.
+  rotation Float   @default(0)
+  notes    String?
+
+  item      StreetCollectionItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  logo      StreetLogo           @relation(fields: [logoId], references: [id], onDelete: Restrict)
+  sizes     StreetLogoSize[]
+  distances StreetDistance[]
+
+  @@index([itemId, position])
+  @@index([logoId])
+}
+
+/// Rzeczywisty wymiar logo dla rozmiaru ubrania.
+model StreetLogoSize {
+  id          String  @id @default(cuid())
+  placementId String
+  position    Int     @default(0)
+  /// Rozmiar ubrania, np. „XL”. NULL = taki sam wymiar dla wszystkich rozmiarów.
+  size        String?
+  widthCm     Float
+  heightCm    Float
+
+  placement StreetPlacement @relation(fields: [placementId], references: [id], onDelete: Cascade)
+
+  @@index([placementId, position])
+}
+
+/// Odległość punktu na ubraniu (np. dół rękawa) od punktu na logo.
+model StreetDistance {
+  id          String  @id @default(cuid())
+  placementId String
+  position    Int     @default(0)
+  /// Punkt na ubraniu w procentach obrazka modelu.
+  x           Float
+  y           Float
+  /// Punkt na logo: 0 = lewa/górna krawędź, 0.5 = środek, 1 = prawa/dolna krawędź.
+  logoX       Float
+  logoY       Float
+  cm          Float
+  /// Od czego mierzymy, np. „dół rękawa”.
+  label       String?
+
+  placement StreetPlacement @relation(fields: [placementId], references: [id], onDelete: Cascade)
+
+  @@index([placementId, position])
+}

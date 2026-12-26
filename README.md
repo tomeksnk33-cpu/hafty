@@ -43,6 +43,21 @@ Klient z bazy haftów może dostać własne konto i sam składać zlecenia.
 - O nowym zleceniu idzie mail na `MAIL_TO` (te same zmienne `SMTP_*` co pralnia).
 - Dane: tabele `EmbroideryOrder` i `OrderPhoto`, zdjęcia w Vercel Blob w folderze `zlecenia/`.
 
+## STREET AUTONOMY
+
+Kolekcje ubrań z logo (`/street-autonomy`), dla kont z uprawnieniem „STREET AUTONOMY”.
+
+- **Modele** i **Logo**: obrazek z nazwą (`StreetModel`, `StreetLogo`). Pusty margines
+  wokół logo jest obcinany w przeglądarce, bo odległości mierzy się od krawędzi logo.
+  Obrazka użytego w kolekcji nie da się usunąć.
+- **Kolekcje**: kreator nazwa → model → logo → umiejscowienie → wymiary → podsumowanie.
+  Na modelu może być kilka logo, każde z wymiarem w cm (jednym albo osobnym dla
+  rozmiarów ubrania) i odległościami: punkt na ubraniu, punkt na logo i centymetry.
+- Karta kolekcji to instrukcja dla wykonawcy: rysunek z liniami wymiarowymi i tabele,
+  po jednym modelu na stronę wydruku. Kreator i karta rysują tym samym
+  `components/street/placement-graphics.tsx`.
+- Pliki w Vercel Blob w folderze `street-autonomy/`.
+
 ## Trasa pralni
 
 Aplikacja w telefonie do zapisywania głosem, co zostało zrobione u klientów na trasie.

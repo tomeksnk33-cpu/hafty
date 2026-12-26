@@ -48,7 +48,7 @@ const apps = [
   {
     href: "/street-autonomy",
     title: "STREET AUTONOMY",
-    description: "Aplikacja w przygotowaniu.",
+    description: "Kolekcje ubrań z logo: umiejscowienie, rozmiary i odległości.",
     mark: "SA",
     markClass: "bg-[#0f766e] text-white",
   },

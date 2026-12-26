@@ -205,7 +205,7 @@ export function UserForm({
                   {
                     name: "canUseStreetAutonomy",
                     label: "STREET AUTONOMY",
-                    hint: "Aplikacja STREET AUTONOMY.",
+                    hint: "Modele, logo i kolekcje ubrań z wymiarami dla wykonawcy.",
                     defaultChecked: defaults.canUseStreetAutonomy,
                   },
                 ].map((app) => (
