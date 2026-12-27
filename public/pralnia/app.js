@@ -1956,14 +1956,15 @@ function applySettings() {
   if (!$("#dDate").value) $("#dDate").value = todayKey();
   $("#aHideVoice").checked = !!st.hideVoice; $("#aHideDate").checked = !!st.hideRouteDate; $("#aLabelQr").checked = !!st.labelQr;
 }
-async function saveSettings(body) {
-  try { local.settings = await api("ustawienia", { method: "PUT", body }); save(); $("#aSaved").textContent = "Zapisano."; }
+async function saveSettings(body, out = "#aSaved") {
+  try { local.settings = await api("ustawienia", { method: "PUT", body }); save(); $(out).textContent = "Zapisano."; }
   catch (e) { bigAlert("Nie zapisano: " + e.message); }
   applySettings();
 }
 $("#aHideVoice").onchange = e => saveSettings({ hideVoice: e.target.checked });
 $("#aHideDate").onchange = e => saveSettings({ hideRouteDate: e.target.checked });
-$("#aLabelQr").onchange = e => saveSettings({ labelQr: e.target.checked });
+// drukowanie QR może zmienić każdy pracownik pralni (ustawienie wspólne)
+$("#aLabelQr").onchange = e => saveSettings({ labelQr: e.target.checked }, "#qrSaved");
 // data trasy: wybrany dzień z obecną godziną (żeby kolejność tras w dniu została); ukryta albo dzisiejsza — teraz
 function routeDate() {
   const v = $("#dDate").value;
