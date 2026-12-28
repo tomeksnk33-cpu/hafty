@@ -16,6 +16,7 @@ import {
   type Point,
   type StreetAsset,
 } from "@/lib/street/geometry";
+import { COMMON_SIZES } from "@/lib/street/orders";
 
 import { AssetImage } from "./asset-image";
 import { AssetUpload } from "./asset-upload";
@@ -42,7 +43,6 @@ type Draft = {
 
 const STEPS = ["Nazwa", "Model", "Logo", "Umiejscowienie", "Wymiary", "Podsumowanie"] as const;
 const [NAME, MODEL, LOGO, PLACE, MEASURE, SUMMARY] = [0, 1, 2, 3, 4, 5];
-const COMMON_SIZES = ["XS", "S", "M", "L", "XL", "XXL", "3XL"];
 
 const toText = (value: number) => String(value).replace(".", ",");
 const roundCm = (value: number) => toText(Math.max(0.1, Math.round(value * 10) / 10));

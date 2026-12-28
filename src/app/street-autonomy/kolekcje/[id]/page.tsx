@@ -37,7 +37,14 @@ export default async function CollectionPage(props: PageProps<"/street-autonomy/
           <Link href={`${base}/dodaj`} className="btn-secondary">
             + Dodaj model
           </Link>
-          {collection.items.length > 0 ? <PrintButton label="🖨 Drukuj" /> : null}
+          {collection.items.length > 0 ? (
+            <>
+              <PrintButton label="🖨 Drukuj" />
+              <Link href={`/street-autonomy/zlecenia/nowe?kolekcja=${id}`} className="btn-primary">
+                Zleć produkcję
+              </Link>
+            </>
+          ) : null}
         </div>
       </div>
 

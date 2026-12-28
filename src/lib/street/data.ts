@@ -3,7 +3,7 @@ import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
 
-const ASSET = { id: true, name: true, url: true, width: true, height: true } as const;
+const ASSET = { id: true, name: true, url: true, pathname: true, width: true, height: true } as const;
 
 /** Model ubrania w kolekcji ze wszystkim, co trzeba narysować i opisać. */
 export const ITEM_SELECT = {

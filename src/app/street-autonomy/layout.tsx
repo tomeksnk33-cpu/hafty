@@ -9,6 +9,7 @@ export const metadata = { title: "STREET AUTONOMY" };
 
 const nav = [
   { href: "/street-autonomy/kolekcje", label: "Kolekcje" },
+  { href: "/street-autonomy/zlecenia", label: "Zlecenia produkcyjne" },
   { href: "/street-autonomy/modele", label: "Modele" },
   { href: "/street-autonomy/logo", label: "Logo" },
 ];

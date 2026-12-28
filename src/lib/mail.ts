@@ -1,6 +1,6 @@
 import "server-only";
 
-import nodemailer from "nodemailer";
+import nodemailer, { type SendMailOptions } from "nodemailer";
 
 /** Domyślny odbiorca maili, gdy MAIL_TO nie jest ustawione. */
 export const DEFAULT_MAIL_TO = "tomasz@gtm-bukowski.pl";
@@ -47,24 +47,31 @@ export function createTransport() {
   });
 }
 
-/** Wysyła mail do MAIL_TO (albo podanych odbiorców). */
+/**
+ * Wysyła mail do MAIL_TO (albo podanych odbiorców). Gdy serwer odrzuci tylko
+ * część adresów, mail wychodzi do pozostałych, a odrzucone są w `rejected`.
+ */
 export async function sendMail({
   subject,
   text,
   html,
   to,
+  attachments,
 }: {
   subject: string;
   text: string;
   html: string;
   to?: string;
+  attachments?: SendMailOptions["attachments"];
 }) {
   const c = smtpConfig();
-  await createTransport().sendMail({ from: c.from, to: to || c.to, subject, text, html });
+  const result = await createTransport().sendMail({ from: c.from, to: to || c.to, subject, text, html, attachments });
+
+  return { rejected: result.rejected.map((address) => (typeof address === "string" ? address : address.address)) };
 }
 
 /** Błąd serwera poczty przetłumaczony na wskazówkę, co poprawić w ustawieniach. */
-export function explainMailError(error: unknown) {
+export function explainMailError(error: unknown, to?: string) {
   const e = (error ?? {}) as { code?: string; responseCode?: number; message?: string; command?: string };
   const message = e.message || String(error);
   const c = smtpConfig();
@@ -90,7 +97,7 @@ export function explainMailError(error: unknown) {
     return `Nie można połączyć się z ${c.host}:${c.port}. Sprawdź SMTP_HOST, SMTP_PORT i SMTP_SECURITY.`;
   }
   if (e.code === "EENVELOPE" || e.responseCode === 553 || e.responseCode === 550 || e.responseCode === 554) {
-    return `Serwer nie przyjął nadawcy lub odbiorcy. Nadawca (MAIL_FROM, teraz „${c.from}”) zwykle musi być tą samą skrzynką co SMTP_USER. Odbiorca: „${c.to}”.`;
+    return `Serwer nie przyjął nadawcy lub odbiorcy. Nadawca (MAIL_FROM, teraz „${c.from}”) zwykle musi być tą samą skrzynką co SMTP_USER. Odbiorca: „${to || c.to}”.`;
   }
   if (/self[- ]signed|certificate/i.test(message)) {
     return "Problem z certyfikatem serwera poczty. Użyj nazwy serwera podanej przez dostawcę (nie adresu IP).";
@@ -99,8 +106,8 @@ export function explainMailError(error: unknown) {
 }
 
 /** „Nie udało się wysłać maila: …” z podpowiedzią, gdy wiadomo, co poprawić. */
-export function mailErrorText(error: unknown) {
+export function mailErrorText(error: unknown, to?: string) {
   const raw = error instanceof Error ? error.message : String(error);
-  const hint = explainMailError(error);
+  const hint = explainMailError(error, to);
   return "Nie udało się wysłać maila: " + (hint ? `${hint} (${raw})` : raw);
 }

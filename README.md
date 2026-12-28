@@ -56,6 +56,10 @@ Kolekcje ubrań z logo (`/street-autonomy`), dla kont z uprawnieniem „STREET A
 - Karta kolekcji to instrukcja dla wykonawcy: rysunek z liniami wymiarowymi i tabele,
   po jednym modelu na stronę wydruku. Kreator i karta rysują tym samym
   `components/street/placement-graphics.tsx`.
+- **Zlecenia produkcyjne** (`StreetOrder`): kreator kolekcja → model → rozmiary i ilości →
+  podsumowanie. PDF (`lib/street/order-pdf.ts`) z tabelą ilości i kartą każdego modelu
+  zapisuje się w magazynie i idzie mailem (`SMTP_*`) na podany adres; z listy zleceń można
+  go pobrać i wysłać ponownie. Rozmiary bez wymiaru logo w kolekcji są niedostępne.
 - Pliki w Vercel Blob w folderze `street-autonomy/`.
 
 ## Trasa pralni

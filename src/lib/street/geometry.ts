@@ -176,3 +176,61 @@ export function layoutLabels(
     return { x: best.rect.x + width / 2, y: best.rect.y + height / 2 };
   });
 }
+
+export type GraphicPlacement = PlacementBox & {
+  logo: StreetAsset;
+  distances: { x: number; y: number; logoX: number; logoY: number; text: string }[];
+};
+
+/** Grot strzałki linii wymiarowej w punkcie `tip`, skierowany od `from`. */
+function arrowHead(from: Point, tip: Point, size: number): Point[] {
+  const angle = Math.atan2(tip.y - from.y, tip.x - from.x);
+  const corner = (turn: number) => ({
+    x: tip.x - size * Math.cos(angle + turn),
+    y: tip.y - size * Math.sin(angle + turn),
+  });
+
+  return [tip, corner(0.4), corner(-0.4)];
+}
+
+/**
+ * Cały rysunek w pikselach modelu: położenie logo, linie wymiarowe i podpisy.
+ * Na ekranie rysuje go SVG, w zleceniu produkcyjnym PDF — z tych samych liczb.
+ */
+export function layoutDrawing(model: Size, placements: GraphicPlacement[]) {
+  const unit = Math.max(model.width, model.height) / 100;
+  const layers = placements.map((placement, index) => ({
+    placement,
+    index,
+    box: logoBox(model, placement.logo, placement),
+    color: placementColor(index),
+  }));
+
+  const lines = layers.flatMap(({ placement, index, box, color }) =>
+    placement.distances.map((distance, distanceIndex) => {
+      const text = `${distanceCode(index, distanceIndex)} · ${distance.text}`;
+      const from = toPixels(model, distance);
+      const to = logoPoint(box, placement.rotation, { x: distance.logoX, y: distance.logoY });
+      const head = Math.min(unit * 1.8, Math.hypot(to.x - from.x, to.y - from.y) / 3);
+
+      return {
+        index,
+        from,
+        to,
+        text,
+        color,
+        heads: [arrowHead(to, from, head), arrowHead(from, to, head)],
+        width: unit * (text.length * 1.65 + 2),
+        height: unit * 4.2,
+      };
+    }),
+  );
+  const labels = layoutLabels(
+    model,
+    layers.map(({ box, placement }) => ({ box, rotation: placement.rotation })),
+    lines,
+    unit,
+  );
+
+  return { unit, layers, lines: lines.map((line, index) => ({ ...line, label: labels[index] })) };
+}

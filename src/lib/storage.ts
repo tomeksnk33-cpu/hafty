@@ -79,6 +79,7 @@ const LOCAL_TYPES: Record<string, string> = {
   ".webp": "image/webp",
   ".gif": "image/gif",
   ".svg": "image/svg+xml",
+  ".pdf": "application/pdf",
 };
 
 /** Zawartość pliku z magazynu albo `null`, gdy go nie ma. */

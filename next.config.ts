@@ -1,6 +1,10 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // PDF zlecenia produkcyjnego: pdfkit czyta własne pliki z dysku, a czcionki z
+  // polskimi znakami trzeba dołączyć do funkcji na Vercelu.
+  serverExternalPackages: ["pdfkit"],
+  outputFileTracingIncludes: { "/street-autonomy/**": ["./assets/fonts/**/*"] },
   // Trasa pralni i rejestrator czasu pracy to statyczne aplikacje w public/.
   // Logowanie sprawdza proxy.ts tak samo jak dla reszty stron.
   async rewrites() {

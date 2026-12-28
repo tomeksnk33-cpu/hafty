@@ -1,29 +1,14 @@
 import {
   ANCHORS,
-  distanceCode,
-  layoutLabels,
-  logoBox,
+  layoutDrawing,
   logoPoint,
   placementColor,
-  toPixels,
-  type PlacementBox,
+  type GraphicPlacement,
   type Point,
   type StreetAsset,
 } from "@/lib/street/geometry";
 
-export type GraphicPlacement = PlacementBox & {
-  logo: StreetAsset;
-  distances: { x: number; y: number; logoX: number; logoY: number; text: string }[];
-};
-
-/** Grot strzałki linii wymiarowej w punkcie `tip`, skierowany od `from`. */
-function arrowHead(from: Point, tip: Point, size: number) {
-  const angle = Math.atan2(tip.y - from.y, tip.x - from.x);
-  const corner = (turn: number) =>
-    `${tip.x - size * Math.cos(angle + turn)},${tip.y - size * Math.sin(angle + turn)}`;
-
-  return `${tip.x},${tip.y} ${corner(0.4)} ${corner(-0.4)}`;
-}
+const toPoints = (points: Point[]) => points.map((point) => `${point.x},${point.y}`).join(" ");
 
 /**
  * Zawartość rysunku: zdjęcie modelu, logo z obrysem i linie wymiarowe. Ta sama
@@ -43,36 +28,11 @@ export function PlacementGraphics({
   /** Pierwszy z dwóch klikniętych punktów (w pikselach modelu). */
   pending?: Point | null;
 }) {
-  const unit = Math.max(model.width, model.height) / 100;
-  const layers = placements.map((placement, index) => ({
-    placement,
-    index,
-    box: logoBox(model, placement.logo, placement),
-    color: placementColor(index),
-    opacity: active === undefined || active === index ? 1 : 0.35,
-  }));
-
-  const lines = layers.flatMap(({ placement, index, box, color, opacity }) =>
-    placement.distances.map((distance, distanceIndex) => {
-      const text = `${distanceCode(index, distanceIndex)} · ${distance.text}`;
-
-      return {
-        from: toPixels(model, distance),
-        to: logoPoint(box, placement.rotation, { x: distance.logoX, y: distance.logoY }),
-        text,
-        color,
-        opacity,
-        width: unit * (text.length * 1.65 + 2),
-        height: unit * 4.2,
-      };
-    }),
-  );
-  const labels = layoutLabels(
-    model,
-    layers.map(({ box, placement }) => ({ box, rotation: placement.rotation })),
-    lines,
-    unit,
-  );
+  const drawing = layoutDrawing(model, placements);
+  const { unit } = drawing;
+  const fade = (index: number) => (active === undefined || active === index ? 1 : 0.35);
+  const layers = drawing.layers.map((layer) => ({ ...layer, opacity: fade(layer.index) }));
+  const lines = drawing.lines.map((line) => ({ ...line, opacity: fade(line.index) }));
 
   return (
     <>
@@ -105,15 +65,14 @@ export function PlacementGraphics({
       ))}
 
       {/* Linie nad wszystkimi logo, a podpisy nad liniami, żeby nic nie zasłoniło wymiaru. */}
-      {lines.map(({ from, to, text, color, opacity }) => {
-        const head = Math.min(unit * 1.8, Math.hypot(to.x - from.x, to.y - from.y) / 3);
-
+      {lines.map(({ from, to, text, color, opacity, heads }) => {
         return (
           <g key={text.split(" ")[0]} opacity={opacity}>
             <line x1={from.x} y1={from.y} x2={to.x} y2={to.y} stroke="#ffffff" strokeWidth={unit * 0.9} />
             <line x1={from.x} y1={from.y} x2={to.x} y2={to.y} stroke={color} strokeWidth={unit * 0.4} />
-            <polygon points={arrowHead(to, from, head)} fill={color} />
-            <polygon points={arrowHead(from, to, head)} fill={color} />
+            {heads.map((head, index) => (
+              <polygon key={index} points={toPoints(head)} fill={color} />
+            ))}
             <circle cx={from.x} cy={from.y} r={unit * 1.1} fill="none" stroke="#ffffff" strokeWidth={unit * 0.7} />
             <circle cx={from.x} cy={from.y} r={unit * 1.1} fill="none" stroke={color} strokeWidth={unit * 0.35} />
             <circle cx={to.x} cy={to.y} r={unit * 0.6} fill={color} stroke="#ffffff" strokeWidth={unit * 0.2} />
@@ -121,11 +80,11 @@ export function PlacementGraphics({
         );
       })}
 
-      {lines.map(({ text, color, opacity, width, height }, index) => (
+      {lines.map(({ text, color, opacity, width, height, label }) => (
         <g key={text.split(" ")[0]} opacity={opacity}>
           <rect
-            x={labels[index].x - width / 2}
-            y={labels[index].y - height / 2}
+            x={label.x - width / 2}
+            y={label.y - height / 2}
             width={width}
             height={height}
             rx={unit}
@@ -134,8 +93,8 @@ export function PlacementGraphics({
             strokeWidth={unit * 0.3}
           />
           <text
-            x={labels[index].x}
-            y={labels[index].y}
+            x={label.x}
+            y={label.y}
             dy="0.35em"
             textAnchor="middle"
             fontSize={unit * 2.9}

@@ -960,3 +960,43 @@ model StreetDistance {
 
   @@index([placementId, position])
 }
+
+/// Zlecenie produkcyjne: co i w ilu sztukach wykonać z kolekcji. Nazwy są
+/// kopiami, a rysunki i wymiary zostają w zapisanym PDF, więc późniejsza zmiana
+/// kolekcji nie zmienia wysłanego zlecenia.
+model StreetOrder {
+  id             String    @id @default(cuid())
+  number         Int       @unique @default(autoincrement())
+  collectionName String
+  notes          String?
+  /// Odbiorcy maila, po przecinku.
+  email          String
+  pdfUrl         String?
+  pdfPathname    String?
+  createdBy      String
+  createdAt      DateTime  @default(now())
+  /// NULL = mail jeszcze nie wyszedł; powód w `mailError`.
+  sentAt         DateTime?
+  mailError      String?
+
+  lines StreetOrderLine[]
+
+  @@index([createdAt])
+}
+
+/// Ilość sztuk jednego modelu w jednym rozmiarze.
+model StreetOrderLine {
+  id        String @id @default(cuid())
+  orderId   String
+  /// Kolejność na liście.
+  position  Int
+  /// Który to model zlecenia (od 0) — ten sam model może wystąpić dwa razy.
+  item      Int
+  modelName String
+  size      String
+  quantity  Int
+
+  order StreetOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId, position])
+}

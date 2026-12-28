@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 
 import {
   clamp,
+  type GraphicPlacement,
   hitAnchor,
   logoBox,
   logoPoint,
@@ -13,7 +14,7 @@ import {
   type StreetAsset,
 } from "@/lib/street/geometry";
 
-import { PlacementGraphics, type GraphicPlacement } from "./placement-graphics";
+import { PlacementGraphics } from "./placement-graphics";
 
 type Props = {
   model: StreetAsset;
