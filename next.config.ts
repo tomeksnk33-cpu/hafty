@@ -21,13 +21,10 @@ const nextConfig: NextConfig = {
     ];
   },
   images: {
-    remotePatterns: [
-      {
-        // Publiczne pliki z Vercel Blob (produkcja).
-        protocol: "https",
-        hostname: "*.public.blob.vercel-storage.com",
-      },
-    ],
+    // next/image pokazuje tylko wgrane pliki z /pliki, a te są za logowaniem:
+    // optymalizator Vercela nie ma ciasteczka, więc by ich nie pobrał. Zdjęcia
+    // i tak zmniejsza przeglądarka przed wysłaniem.
+    unoptimized: true,
   },
 };
 

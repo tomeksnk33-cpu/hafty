@@ -13,7 +13,7 @@ import {
   orderNumber,
   type OrderLogoData,
 } from "@/lib/orders";
-import { removeFiles, type StoredFile } from "@/lib/storage";
+import { fileUrl, removeFiles, type StoredFile } from "@/lib/storage";
 import { fieldValue, orderSchema, orderTemplateSchema } from "@/lib/validation";
 
 const uploadedPhotoSchema = z.object({
@@ -25,7 +25,7 @@ const uploadedPhotoSchema = z.object({
 
 /**
  * Zdjęcie musi pochodzić z naszego uploadu zdjęć zleceń: ścieżka w folderze
- * zleceń, a adres to Vercel Blob albo lokalny katalog uploads. Bez tego klient
+ * zleceń, a adres to nasza trasa `/pliki` (albo starszy wpis z lokalnego uploads). Bez tego klient
  * mógłby podpiąć pod zlecenie dowolny adres (albo cudzy plik z realizacji).
  */
 function isOrderUpload(photo: { url: string; pathname: string }) {
@@ -33,19 +33,7 @@ function isOrderUpload(photo: { url: string; pathname: string }) {
     return false;
   }
 
-  if (photo.url === `/uploads/${photo.pathname}`) return true;
-
-  try {
-    const url = new URL(photo.url);
-
-    return (
-      url.protocol === "https:" &&
-      url.hostname.endsWith(".public.blob.vercel-storage.com") &&
-      url.pathname === `/${photo.pathname}`
-    );
-  } catch {
-    return false;
-  }
+  return photo.url === fileUrl(photo.pathname) || photo.url === `/uploads/${photo.pathname}`;
 }
 
 function readPhotos(formData: FormData) {
@@ -209,8 +197,8 @@ export async function notifyNewOrder(orderId: string, origin: string) {
   const escape = (value: string) =>
     value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-  const img = (url: string) =>
-    `<p><a href="${escape(url)}"><img src="${escape(url)}" alt="" style="max-width:320px"></a></p>`;
+  // Zdjęcia są za logowaniem, więc program pocztowy by ich nie wyświetlił — dajemy linki.
+  const photoLink = (url: string, index: number) => `<p><a href="${escape(url)}">Zdjęcie ${index + 1}</a></p>`;
 
   const text = [
     `Nowe zlecenie ${orderNumber(order.number)}`,
@@ -227,8 +215,8 @@ export async function notifyNewOrder(orderId: string, origin: string) {
 <table cellpadding="4">${rows
     .map(([label, value]) => `<tr><td><b>${escape(label)}</b></td><td>${escape(value)}</td></tr>`)
     .join("")}</table>
-${photoUrls.length > 0 ? "<h3>Zdjęcia asortymentu</h3>" : ""}${photoUrls.map(img).join("")}
-${logoPhotos.map((urls, index) => (urls.length > 0 ? `<h3>Logo ${index + 1}</h3>${urls.map(img).join("")}` : "")).join("")}
+${photoUrls.length > 0 ? "<h3>Zdjęcia asortymentu</h3>" : ""}${photoUrls.map(photoLink).join("")}
+${logoPhotos.map((urls, index) => (urls.length > 0 ? `<h3>Logo ${index + 1}</h3>${urls.map(photoLink).join("")}` : "")).join("")}
 <p><a href="${escape(link)}">Otwórz zlecenie w bazie haftów</a></p>`;
 
   try {

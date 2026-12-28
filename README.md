@@ -228,7 +228,7 @@ Skopiuj `.env.example` do `.env` i uzupełnij:
 - `APP_PASSWORD_HASH` — wynik `npm run haslo "twoje-haslo"`. Służy **tylko do
   pierwszego logowania** (patrz niżej); potem hasła są w bazie.
 - `ADMIN_LOGIN` — opcjonalnie, login pierwszego administratora (domyślnie `admin`).
-- `BLOB_READ_WRITE_TOKEN` — zostaw pusty lokalnie.
+- `BLOB_STORE_ID` i `BLOB_READ_WRITE_TOKEN` — zostaw puste lokalnie.
 
 Zastosuj schemat i wystartuj:
 
@@ -267,10 +267,10 @@ hasła do konta administratora. Pozostałe konta zakładasz w zakładce **Pracow
 
 ### Gdzie lądują pliki
 
-Bez `BLOB_READ_WRITE_TOKEN` zdjęcia i pliki projektów zapisują się w
+Bez podłączonego Vercel Blob zdjęcia i pliki projektów zapisują się w
 `public/uploads` (katalog jest w `.gitignore`) — dzięki temu całą aplikację
-można przetestować bez konta w chmurze. Gdy token jest ustawiony, ten sam kod
-zapisuje do Vercel Blob. Logika siedzi w [`src/lib/storage.ts`](src/lib/storage.ts).
+można przetestować bez konta w chmurze. Gdy ustawiony jest `BLOB_STORE_ID` (albo
+starszy `BLOB_READ_WRITE_TOKEN`), ten sam kod zapisuje do Vercel Blob. Logika siedzi w [`src/lib/storage.ts`](src/lib/storage.ts).
 
 Zdjęcia są zmniejszane w przeglądarce do 2000 px przed wysyłką
 ([`src/lib/resize-image.ts`](src/lib/resize-image.ts)), więc można wgrywać je
@@ -288,8 +288,8 @@ prosto z telefonu i nie zapychać darmowego limitu magazynu.
    - `SHADOW_DATABASE_URL` **pomiń** — jest potrzebny tylko lokalnie.
    - `MAIL_TO`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` — dla maili
      z trasy pralni (zob. wyżej).
-5. Storage → Blob → utwórz store i połącz z projektem. Vercel sam ustawi
-   `BLOB_READ_WRITE_TOKEN`.
+5. Storage → Blob → utwórz **prywatny** store i połącz z projektem. Vercel sam
+   ustawi `BLOB_STORE_ID`; token nie jest potrzebny (logowanie OIDC).
 6. Deploy. Komenda builda sama zastosuje migracje na bazie Neona.
 
 Po wdrożeniu zaloguj się jako `admin` dotychczasowym hasłem, od razu zmień je w
@@ -301,8 +301,8 @@ zmieniają istniejących danych: realizacji, klientów ani katalogu nici.
 
 ## Uwagi
 
-- Adresy plików w Vercel Blob są publiczne, choć nieodgadywalne — kto ma link,
-  zobaczy zdjęcie bez logowania. Reszta aplikacji wymaga zalogowania.
+- Pliki w Vercel Blob są prywatne. Podaje je trasa `/pliki/...` po sprawdzeniu
+  logowania i uprawnień, dlatego mail o zleceniu zawiera linki, a nie obrazki.
 - Po zmianie hasła przez administratora albo przez samą osobę **inne jej sesje
   nie wygasają** — działają do wylogowania albo 30 dni. Wyłączenie konta
   natomiast przerywa dostęp natychmiast.
