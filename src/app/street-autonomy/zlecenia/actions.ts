@@ -10,6 +10,7 @@ import { ITEM_SELECT } from "@/lib/street/data";
 import { mailOrder } from "@/lib/street/order-mail";
 import { buildOrderPdf } from "@/lib/street/order-pdf";
 import {
+  collectionNames,
   EMAIL_PROBLEM,
   logoSizeFor,
   parseEmails,
@@ -28,37 +29,38 @@ export async function createOrder(input: StreetOrderInput): Promise<{ error: str
   const parsed = streetOrderSchema.safeParse(input);
   if (!parsed.success) return { error: parsed.error.issues[0].message };
 
-  const { collectionId, notes, items } = parsed.data;
+  const { notes, items } = parsed.data;
   const emails = parseEmails(parsed.data.email);
   if (!emails) return { error: EMAIL_PROBLEM };
 
-  const collection = await prisma.streetCollection.findUnique({
-    where: { id: collectionId },
-    select: { name: true, items: { where: { id: { in: items.map((row) => row.itemId) } }, select: ITEM_SELECT } },
+  const found = await prisma.streetCollectionItem.findMany({
+    where: { id: { in: items.map((row) => row.itemId) } },
+    select: { ...ITEM_SELECT, collection: { select: { name: true } } },
   });
-  if (!collection) return { error: "Tej kolekcji już nie ma. Wybierz inną." };
 
   const rows = [];
   for (const { itemId, sizes } of items) {
-    const item = collection.items.find((entry) => entry.id === itemId);
-    if (!item) return { error: "Któregoś modelu nie ma już w kolekcji. Odśwież stronę." };
+    const item = found.find((entry) => entry.id === itemId);
+    if (!item) return { error: "Któregoś z wybranych modeli nie ma już w kolekcji. Odśwież stronę." };
 
     const missing = sizes.find(({ size }) => item.placements.some((placement) => !logoSizeFor(placement, size)));
     if (missing) {
       return { error: `${item.model.name}: w kolekcji brakuje wymiaru logo dla rozmiaru ${missing.size}.` };
     }
-    rows.push({ item, sizes });
+    rows.push({ item, collectionName: item.collection.name, sizes });
   }
 
   const order = await prisma.streetOrder.create({
     data: {
-      collectionName: collection.name,
+      collectionName: collectionNames(rows).join(", "),
       notes: notes || null,
       email: emails.join(", "),
       createdBy: user.name,
       lines: {
         create: rows
-          .flatMap(({ item, sizes }, index) => sizes.map((size) => ({ item: index, modelName: item.model.name, ...size })))
+          .flatMap(({ item, collectionName, sizes }, index) =>
+            sizes.map((size) => ({ item: index, collectionName, modelName: item.model.name, ...size })),
+          )
           .map((line, position) => ({ ...line, position })),
       },
     },

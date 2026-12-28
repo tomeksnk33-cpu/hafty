@@ -4,7 +4,7 @@ import { prisma } from "@/lib/db";
 import { mailConfigured, mailErrorText, sendMail } from "@/lib/mail";
 import { openFile } from "@/lib/storage";
 
-import { formatPieces, groupLines, productionNumber, sumPieces } from "./orders";
+import { collectionNames, formatPieces, groupLines, productionNumber, sumPieces } from "./orders";
 
 const escape = (value: string) =>
   value.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
@@ -19,8 +19,10 @@ export async function mailOrder(id: string, email: string): Promise<string | nul
 
   const number = productionNumber(order.number);
   const total = formatPieces(sumPieces(order.lines));
-  const models = groupLines(order.lines).map(({ modelName, sizes }) => ({
-    modelName,
+  const collections = collectionNames(order.lines);
+  const many = collections.length > 1;
+  const models = groupLines(order.lines).map(({ modelName, collectionName, sizes }) => ({
+    modelName: many ? `${modelName} (${collectionName})` : modelName,
     sizes: sizes.map((line) => `${line.size}: ${formatPieces(line.quantity)}`).join(", "),
   }));
 
@@ -36,10 +38,10 @@ export async function mailOrder(id: string, email: string): Promise<string | nul
 
       const { rejected } = await sendMail({
         to: email,
-        subject: `Zlecenie produkcyjne ${number} — ${order.collectionName} (${total})`,
+        subject: `Zlecenie produkcyjne ${number} — ${many ? `kolekcje: ${collections.length}` : order.collectionName} (${total})`,
         text: [
           `Zlecenie produkcyjne ${number}`,
-          `Kolekcja: ${order.collectionName}`,
+          `${many ? "Kolekcje" : "Kolekcja"}: ${order.collectionName}`,
           "",
           ...models.map((model) => `${model.modelName} — ${model.sizes}`),
           "",
@@ -49,7 +51,7 @@ export async function mailOrder(id: string, email: string): Promise<string | nul
           "Rysunki z umiejscowieniem i wymiarami logo są w załączonym pliku PDF.",
         ].join("\n"),
         html: `<h2>Zlecenie produkcyjne ${number}</h2>
-<p>Kolekcja: <b>${escape(order.collectionName)}</b></p>
+<p>${many ? "Kolekcje" : "Kolekcja"}: <b>${escape(order.collectionName)}</b></p>
 <table cellpadding="6">${models
           .map((model) => `<tr><td><b>${escape(model.modelName)}</b></td><td>${escape(model.sizes)}</td></tr>`)
           .join("")}</table>

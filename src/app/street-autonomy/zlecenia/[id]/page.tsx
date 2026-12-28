@@ -5,7 +5,7 @@ import { ConfirmAction } from "@/components/confirm-action";
 import { SendOrderForm } from "@/components/street/send-order-form";
 import { requireStreetAutonomyUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { formatPieces, groupLines, productionNumber, sumPieces } from "@/lib/street/orders";
+import { collectionNames, formatPieces, groupLines, productionNumber, sumPieces } from "@/lib/street/orders";
 
 import { deleteOrder, sendOrder } from "../actions";
 
@@ -27,6 +27,7 @@ export default async function OrderPage(props: PageProps<"/street-autonomy/zlece
   if (!order) notFound();
 
   const number = productionNumber(order.number);
+  const many = collectionNames(order.lines).length > 1;
 
   return (
     <>
@@ -37,7 +38,7 @@ export default async function OrderPage(props: PageProps<"/street-autonomy/zlece
         <div className="min-w-0">
           <h1 className="text-2xl font-semibold tracking-tight">Zlecenie {number}</h1>
           <p className="mt-1 text-sm break-words text-muted">
-            Kolekcja: {order.collectionName} · {when(order.createdAt)} · {order.createdBy}
+            {many ? "Kolekcje" : "Kolekcja"}: {order.collectionName} · {when(order.createdAt)} · {order.createdBy}
           </p>
         </div>
         {order.pdfUrl ? (
@@ -51,7 +52,8 @@ export default async function OrderPage(props: PageProps<"/street-autonomy/zlece
         <section className="card p-5">
           {groupLines(order.lines).map((group, index) => (
             <div key={index} className="mb-5">
-              <h2 className="mb-1 font-semibold break-words">{group.modelName}</h2>
+              <h2 className="font-semibold break-words">{group.modelName}</h2>
+              {many ? <p className="text-sm break-words text-muted">Kolekcja: {group.collectionName}</p> : null}
               <ul>
                 {group.sizes.map((line) => (
                   <li key={line.id} className="flex justify-between border-b border-line py-1.5">

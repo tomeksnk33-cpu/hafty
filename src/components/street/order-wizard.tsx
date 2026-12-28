@@ -76,7 +76,10 @@ export function OrderWizard({
   const [pending, startTransition] = useTransition();
 
   const collection = collections.find((entry) => entry.id === collectionId);
-  const itemOf = (entry: Entry) => collection?.items.find((item) => item.id === entry.itemId);
+  /** Modele zlecenia mogą pochodzić z różnych kolekcji. */
+  const collectionOf = (entry: Entry) => collections.find(({ items }) => items.some((item) => item.id === entry.itemId));
+  const itemOf = (entry: Entry) => collectionOf(entry)?.items.find((item) => item.id === entry.itemId);
+  const available = collections.reduce((sum, { items }) => sum + items.length, 0);
   const draftItem = draft ? itemOf(draft) : undefined;
 
   function go(target: number) {
@@ -86,12 +89,7 @@ export function OrderWizard({
   }
 
   function pickCollection(id: string) {
-    if (id !== collectionId) {
-      if (entries.length > 0 && !window.confirm("Zmiana kolekcji usunie wybrane modele i ilości. Zmienić?")) return;
-      setEntries([]);
-      setDraft(null);
-      setCollectionId(id);
-    }
+    setCollectionId(id);
     go(MODEL);
   }
 
@@ -132,7 +130,6 @@ export function OrderWizard({
     setError(null);
     startTransition(async () => {
       const result = await createOrder({
-        collectionId,
         email,
         notes,
         items: entries.map((entry) => ({
@@ -150,9 +147,9 @@ export function OrderWizard({
   }
 
   function back() {
-    // Rezygnacja z dodawania kolejnego modelu wraca do podsumowania.
-    if (step === MODEL && entries.length > 0) return go(SUMMARY);
-    if (step === SUMMARY) return go(MODEL);
+    // Na wyborze kolekcji z niepustym zleceniem: rezygnacja z dodawania kolejnego modelu.
+    if (step === COLLECTION) return go(SUMMARY);
+    if (step === SUMMARY) return go(COLLECTION);
     go(step - 1);
   }
 
@@ -191,7 +188,12 @@ export function OrderWizard({
                   </span>
                   <span className="block border-t border-line p-3">
                     <span className="block font-medium break-words">{entry.name}</span>
-                    <span className="text-sm text-muted">Modele: {entry.items.length}</span>
+                    <span className="block text-sm text-muted">Modele: {entry.items.length}</span>
+                    {entries.some((row) => collectionOf(row)?.id === entry.id) ? (
+                      <span className="block text-sm text-accent">
+                        ✓ W zleceniu: {entries.filter((row) => collectionOf(row)?.id === entry.id).length}
+                      </span>
+                    ) : null}
                   </span>
                 </button>
               </li>
@@ -318,7 +320,6 @@ export function OrderWizard({
       {step === SUMMARY ? (
         <section className="grid items-start gap-6 md:grid-cols-[3fr_2fr]">
           <div className="card p-5">
-            <p className="text-sm text-muted">Kolekcja: {collection?.name}</p>
             <ul>
               {entries.map((entry) => {
                 const item = itemOf(entry);
@@ -331,6 +332,7 @@ export function OrderWizard({
                     </span>
                     <div className="min-w-0 flex-1">
                       <p className="font-semibold break-words">{item.model.name}</p>
+                      <p className="text-sm break-words text-muted">Kolekcja: {collectionOf(entry)?.name}</p>
                       <p className="text-sm break-words">
                         {filled(entry)
                           .map((row) => `${row.size}: ${formatPieces(parseQuantity(row.quantity) ?? 0)}`)
@@ -347,7 +349,7 @@ export function OrderWizard({
                           onClick={() => {
                             const rest = entries.filter((row) => row.itemId !== entry.itemId);
                             setEntries(rest);
-                            if (rest.length === 0) go(MODEL);
+                            if (rest.length === 0) go(COLLECTION);
                           }}
                         >
                           Usuń
@@ -362,9 +364,9 @@ export function OrderWizard({
               <span>Razem</span>
               <span>{formatPieces(entries.reduce((sum, entry) => sum + pieces(entry), 0))}</span>
             </p>
-            {collection && entries.length < collection.items.length ? (
-              <button type="button" className="btn-secondary mt-4 w-full" onClick={() => go(MODEL)}>
-                + Kolejny model z tej kolekcji
+            {entries.length < Math.min(available, MAX_ORDER_ITEMS) ? (
+              <button type="button" className="btn-secondary mt-4 w-full" onClick={() => go(COLLECTION)}>
+                + Kolejny model (z dowolnej kolekcji)
               </button>
             ) : null}
           </div>
@@ -415,9 +417,9 @@ export function OrderWizard({
       ) : null}
 
       <div className="flex justify-between gap-3">
-        {step === COLLECTION ? <span /> : (
+        {step === COLLECTION && entries.length === 0 ? <span /> : (
           <button type="button" className="btn-secondary" disabled={pending} onClick={back}>
-            ← Wstecz
+            {step === COLLECTION ? "← Wróć do podsumowania" : "← Wstecz"}
           </button>
         )}
         {step === SIZES && draft && draft.rows.length > 0 ? (

@@ -8,15 +8,14 @@ import { openFile } from "@/lib/storage";
 
 import type { StreetItem } from "./data";
 import { anchorName, distanceCode, formatCm, layoutDrawing, placementColor } from "./geometry";
-import { formatPieces, logoSizeFor, productionNumber, sumPieces } from "./orders";
+import { collectionNames, formatPieces, logoSizeFor, productionNumber, sumPieces } from "./orders";
 
 export type OrderPdfData = {
   number: number;
   createdAt: Date;
   createdBy: string;
-  collectionName: string;
   notes: string | null;
-  items: { item: StreetItem; sizes: { size: string; quantity: number }[] }[];
+  items: { item: StreetItem; collectionName: string; sizes: { size: string; quantity: number }[] }[];
 };
 
 const MARGIN = 40;
@@ -50,6 +49,7 @@ async function loadImages(items: OrderPdfData["items"]) {
 /** PDF dla wykonawcy: tabela ilości, a potem każdy model z rysunkiem i wymiarami logo. */
 export async function buildOrderPdf(order: OrderPdfData): Promise<Buffer> {
   const buffers = await loadImages(order.items);
+  const collections = collectionNames(order.items);
   const title = `Zlecenie produkcyjne ${productionNumber(order.number)}`;
 
   const doc = new PDFDocument({
@@ -137,7 +137,7 @@ export async function buildOrderPdf(order: OrderPdfData): Promise<Buffer> {
   y += put(title, y, { size: 22, bold: true }) + 12;
 
   for (const [label, value] of [
-    ["Kolekcja", order.collectionName],
+    [collections.length > 1 ? "Kolekcje" : "Kolekcja", collections.join(", ")],
     ["Data", order.createdAt.toLocaleDateString("pl-PL", { dateStyle: "long", timeZone: "Europe/Warsaw" })],
     ["Zlecający", order.createdBy],
   ]) {
@@ -154,11 +154,13 @@ export async function buildOrderPdf(order: OrderPdfData): Promise<Buffer> {
   const totalsHead = () => row(["Model", "Rozmiar", "Ilość"], totals, { color: MUTED });
   totalsHead();
 
-  order.items.forEach(({ item, sizes }, index) => {
+  order.items.forEach(({ item, collectionName, sizes }, index) => {
+    // Przy jednej kolekcji wystarcza jej nazwa nad tabelą.
+    const label = `${index + 1}. ${item.model.name}${collections.length > 1 ? `\nKolekcja: ${collectionName}` : ""}`;
     sizes.forEach(({ size, quantity }, sizeIndex) => {
-      if (ensure(40)) totalsHead();
+      if (ensure(70)) totalsHead();
       // Nazwa także po przejściu na nową stronę, żeby było wiadomo, czego dotyczy wiersz.
-      const name = sizeIndex === 0 || y < MARGIN + 30 ? `${index + 1}. ${item.model.name}` : "";
+      const name = sizeIndex === 0 || y < MARGIN + 30 ? label : "";
       row([name, size, formatPieces(quantity)], totals, { size: 11, boldFrom: 1 });
     });
     if (sizes.length > 1) {
@@ -183,13 +185,14 @@ export async function buildOrderPdf(order: OrderPdfData): Promise<Buffer> {
   }
 
   // ---------- Karty modeli ----------
-  order.items.forEach(({ item, sizes }, index) => {
+  order.items.forEach(({ item, collectionName, sizes }, index) => {
     const { model, placements } = item;
 
     doc.addPage();
     y = MARGIN;
     continued = `${index + 1}. ${model.name} — ciąg dalszy`;
     y += put(`${index + 1}. ${model.name}`, y, { size: 17, bold: true }) + 4;
+    y += put(`Kolekcja: ${collectionName}`, y, { size: 11, color: MUTED }) + 2;
     y += put(
       `${sizes.map(({ size, quantity }) => `${size}: ${formatPieces(quantity)}`).join("   ·   ")}   ·   razem ${formatPieces(sumPieces(sizes))}`,
       y,

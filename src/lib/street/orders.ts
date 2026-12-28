@@ -58,7 +58,6 @@ export function parseEmails(value: string) {
 export const EMAIL_PROBLEM = "Podaj poprawny adres e-mail (kilka oddziel przecinkami, najwyżej 5).";
 
 export const streetOrderSchema = z.object({
-  collectionId: z.string().min(1),
   email: z.string().max(1100),
   notes: z.string().trim().max(2000, "Uwagi mogą mieć najwyżej 2000 znaków"),
   items: z
@@ -91,14 +90,17 @@ export const formatPieces = (count: number) => `${count.toLocaleString("pl-PL")}
 export const sumPieces = (rows: { quantity: number }[]) => rows.reduce((sum, row) => sum + row.quantity, 0);
 
 /** Linie zlecenia (po jednej na rozmiar) zebrane w modele. */
-export function groupLines<T extends { item: number; modelName: string }>(lines: T[]) {
-  const groups = new Map<number, { modelName: string; sizes: T[] }>();
+export function groupLines<T extends { item: number; modelName: string; collectionName: string }>(lines: T[]) {
+  const groups = new Map<number, { modelName: string; collectionName: string; sizes: T[] }>();
 
   for (const line of lines) {
-    const group = groups.get(line.item) ?? { modelName: line.modelName, sizes: [] };
+    const group = groups.get(line.item) ?? { modelName: line.modelName, collectionName: line.collectionName, sizes: [] };
     group.sizes.push(line);
     groups.set(line.item, group);
   }
 
   return [...groups.values()];
 }
+
+/** Nazwy kolekcji bez powtórzeń, w kolejności zlecenia. */
+export const collectionNames = (rows: { collectionName: string }[]) => [...new Set(rows.map((row) => row.collectionName))];
