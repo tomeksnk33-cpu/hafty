@@ -60,6 +60,12 @@ Kolekcje ubrań z logo (`/street-autonomy`), dla kont z uprawnieniem „STREET A
   podsumowanie; modele mogą być z różnych kolekcji. PDF (`lib/street/order-pdf.ts`) z tabelą ilości i kartą każdego modelu
   zapisuje się w magazynie i idzie mailem (`SMTP_*`) na podany adres; z listy zleceń można
   go pobrać i wysłać ponownie. Rozmiary bez wymiaru logo w kolekcji są niedostępne.
+- **Realizacja**: na karcie zlecenia każdy rozmiar oznacza się osobno jako zrealizowany
+  (`StreetOrderLine.doneAt`), a pod spodem są uwagi do realizacji (`StreetOrder.workNotes`).
+- **Konta tylko do STREET AUTONOMY** (`User.streetRole`, w formularzu pracownika pole „Rola”):
+  Właściciel SA (wszystko), Pracownik SA (tworzy zlecenia, oznacza realizację, wpisuje uwagi),
+  Wykonawca SA (tworzy i zmienia kolekcje, zlecenia tylko ogląda). Uprawnienia ról są
+  w `lib/street/access.ts`, a sprawdza je każda strona i akcja (`requireStreetAutonomyUser`).
 - Pliki w Vercel Blob w folderze `street-autonomy/`.
 
 ## Trasa pralni

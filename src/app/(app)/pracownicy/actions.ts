@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { Prisma } from "@/generated/prisma/client";
-import { Role } from "@/generated/prisma/enums";
+import { Role, StreetRole } from "@/generated/prisma/enums";
 import { requireAdmin } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { hashPassword, passwordProblem } from "@/lib/passwords";
@@ -13,6 +13,7 @@ import {
   toFormState,
   userCreateSchema,
   userUpdateSchema,
+  type AccountType,
   type FormState,
 } from "@/lib/validation";
 
@@ -49,6 +50,28 @@ function readForm(formData: FormData) {
   };
 }
 
+const STREET_ONLY = {
+  role: Role.EMPLOYEE,
+  canManageRealizations: false,
+  canUseEmbroidery: false,
+  canUseLaundry: false,
+  isLaundryManager: false,
+  isLaundryDriver: false,
+  canUseTimeclock: false,
+  canUseAttendance: false,
+  canUseLaundrySanok: false,
+  canUseStreetAutonomy: true,
+};
+
+/** Rola SA zamienia się na konto bez dostępu do pozostałych aplikacji. */
+function toAccount<T extends { role: AccountType }>(data: T) {
+  const { role, ...rest } = data;
+
+  return role === Role.ADMIN || role === Role.EMPLOYEE
+    ? { ...rest, role, streetRole: null }
+    : { ...rest, ...STREET_ONLY, streetRole: StreetRole[role] };
+}
+
 /** Pracownik musi mieć dostęp przynajmniej do jednej aplikacji. Administrator ma zawsze do obu. */
 function accessProblem(data: {
   role: Role;
@@ -77,7 +100,7 @@ export async function createUser(_state: FormState, formData: FormData): Promise
     return toFormState(parsed.error);
   }
 
-  const { password, ...data } = parsed.data;
+  const { password, ...data } = toAccount(parsed.data);
 
   const noAccess = accessProblem(data);
   if (noAccess) return noAccess;
@@ -108,7 +131,7 @@ export async function updateUser(
     return toFormState(parsed.error);
   }
 
-  const { password, ...data } = parsed.data;
+  const { password, ...data } = toAccount(parsed.data);
 
   const noAccess = accessProblem(data);
   if (noAccess) return noAccess;

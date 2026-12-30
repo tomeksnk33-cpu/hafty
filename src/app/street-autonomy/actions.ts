@@ -18,7 +18,7 @@ export type SaveItemResult = { error: string } | { collectionId: string; itemId:
 
 /** Zapisuje jeden model kolekcji z logo i wymiarami; przy pierwszym zakłada kolekcję. */
 export async function saveItem(input: StreetItemInput): Promise<SaveItemResult> {
-  await requireStreetAutonomyUser();
+  await requireStreetAutonomyUser("kolekcje");
 
   const parsed = streetItemSchema.safeParse(input);
   if (!parsed.success) return { error: parsed.error.issues[0].message };
@@ -81,7 +81,7 @@ export async function saveItem(input: StreetItemInput): Promise<SaveItemResult> 
 }
 
 export async function renameCollection(id: string, name: string) {
-  await requireStreetAutonomyUser();
+  await requireStreetAutonomyUser("kolekcje");
 
   const parsed = collectionName.safeParse(name);
   if (!parsed.success) return parsed.error.issues[0].message;
@@ -92,20 +92,20 @@ export async function renameCollection(id: string, name: string) {
 }
 
 export async function deleteCollection(id: string) {
-  await requireStreetAutonomyUser();
+  await requireStreetAutonomyUser("zarzadzanie");
   await prisma.streetCollection.deleteMany({ where: { id } });
   refresh();
   redirect("/street-autonomy/kolekcje");
 }
 
 export async function deleteItem(id: string) {
-  await requireStreetAutonomyUser();
+  await requireStreetAutonomyUser("zarzadzanie");
   await prisma.streetCollectionItem.deleteMany({ where: { id } });
   refresh();
 }
 
 export async function renameAsset(kind: "model" | "logo", id: string, name: string) {
-  await requireStreetAutonomyUser();
+  await requireStreetAutonomyUser("kolekcje");
 
   const parsed = nameField("Podaj nazwę").safeParse(name);
   if (!parsed.success) return parsed.error.issues[0].message;
@@ -120,7 +120,7 @@ export async function renameAsset(kind: "model" | "logo", id: string, name: stri
 
 /** Usuwa model albo logo, o ile nie używa go żadna kolekcja (pilnuje tego też klucz obcy w bazie). */
 export async function deleteAsset(kind: "model" | "logo", id: string) {
-  await requireStreetAutonomyUser();
+  await requireStreetAutonomyUser("zarzadzanie");
 
   const args = { where: { id }, select: { url: true, pathname: true } };
 

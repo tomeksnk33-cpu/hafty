@@ -6,7 +6,7 @@ import { streetAssets } from "@/lib/street/data";
 export const dynamic = "force-dynamic";
 
 export default async function NewCollectionPage() {
-  await requireStreetAutonomyUser();
+  await requireStreetAutonomyUser("kolekcje");
 
   return (
     <>

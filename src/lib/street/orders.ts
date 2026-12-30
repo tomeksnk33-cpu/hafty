@@ -9,6 +9,8 @@ export const MAX_ORDER_ITEMS = 20;
 export const MAX_QUANTITY = 100_000;
 const MAX_EMAILS = 5;
 
+export const notesField = z.string().trim().max(2000, "Uwagi mogą mieć najwyżej 2000 znaków");
+
 export const COMMON_SIZES = ["XS", "S", "M", "L", "XL", "XXL", "3XL"];
 
 /** Rozmiary literowe od najmniejszego, potem pozostałe w kolejności dodania. */
@@ -59,7 +61,7 @@ export const EMAIL_PROBLEM = "Podaj poprawny adres e-mail (kilka oddziel przecin
 
 export const streetOrderSchema = z.object({
   email: z.string().max(1100),
-  notes: z.string().trim().max(2000, "Uwagi mogą mieć najwyżej 2000 znaków"),
+  notes: notesField,
   items: z
     .array(
       z.object({
@@ -104,3 +106,11 @@ export function groupLines<T extends { item: number; modelName: string; collecti
 
 /** Nazwy kolekcji bez powtórzeń, w kolejności zlecenia. */
 export const collectionNames = (rows: { collectionName: string }[]) => [...new Set(rows.map((row) => row.collectionName))];
+
+/** Ile rozmiarów zlecenia jest zrobionych. */
+export function orderProgress(lines: { doneAt: Date | null }[]) {
+  const done = lines.filter((line) => line.doneAt).length;
+  const complete = done === lines.length;
+
+  return { complete, label: complete ? "✓ Zrealizowane" : done > 0 ? `Zrealizowane rozmiary: ${done} z ${lines.length}` : "Do realizacji" };
+}

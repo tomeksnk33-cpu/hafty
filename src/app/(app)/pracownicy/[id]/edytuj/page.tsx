@@ -27,6 +27,7 @@ export default async function EditEmployeePage(props: PageProps<"/pracownicy/[id
       canUseAttendance: true,
       canUseLaundrySanok: true,
       canUseStreetAutonomy: true,
+      streetRole: true,
       active: true,
     },
   });
@@ -41,7 +42,7 @@ export default async function EditEmployeePage(props: PageProps<"/pracownicy/[id
         defaults={{
           name: user.name,
           login: user.login,
-          role: user.role,
+          role: user.streetRole ?? user.role,
           canManageRealizations: user.canManageRealizations,
           canUseEmbroidery: user.canUseEmbroidery,
           canUseLaundry: user.canUseLaundry,

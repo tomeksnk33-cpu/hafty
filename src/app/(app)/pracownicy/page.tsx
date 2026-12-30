@@ -27,6 +27,7 @@ export default async function EmployeesPage() {
       canUseAttendance: true,
       canUseLaundrySanok: true,
       canUseStreetAutonomy: true,
+      streetRole: true,
       active: true,
       _count: { select: { workEntries: true } },
     },

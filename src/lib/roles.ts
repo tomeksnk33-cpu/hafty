@@ -1,10 +1,15 @@
+import type { StreetRole } from "@/generated/prisma/enums";
+import { STREET_ROLES } from "@/lib/street/access";
+
 /** Czytelna nazwa roli do list i profilu. */
 export function roleLabel(user: {
   role: "ADMIN" | "EMPLOYEE";
   canManageRealizations: boolean;
   isLaundryManager?: boolean;
   isLaundryDriver?: boolean;
+  streetRole: StreetRole | null;
 }) {
+  if (user.streetRole) return STREET_ROLES[user.streetRole].label;
   if (user.role === "ADMIN") return "Administrator";
 
   const extras = [

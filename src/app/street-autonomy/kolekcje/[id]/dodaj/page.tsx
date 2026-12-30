@@ -9,7 +9,7 @@ import { streetAssets } from "@/lib/street/data";
 export const dynamic = "force-dynamic";
 
 export default async function AddItemPage(props: PageProps<"/street-autonomy/kolekcje/[id]/dodaj">) {
-  await requireStreetAutonomyUser();
+  await requireStreetAutonomyUser("kolekcje");
   const { id } = await props.params;
   const { po } = await props.searchParams;
 

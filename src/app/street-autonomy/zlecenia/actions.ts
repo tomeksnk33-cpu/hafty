@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { requireStreetAutonomyUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { removeFiles, saveFile } from "@/lib/storage";
+import { streetCan } from "@/lib/street/access";
 import { ITEM_SELECT } from "@/lib/street/data";
 import { mailOrder } from "@/lib/street/order-mail";
 import { buildOrderPdf } from "@/lib/street/order-pdf";
@@ -13,6 +14,7 @@ import {
   collectionNames,
   EMAIL_PROBLEM,
   logoSizeFor,
+  notesField,
   parseEmails,
   productionNumber,
   streetOrderSchema,
@@ -24,7 +26,7 @@ const LIST = "/street-autonomy/zlecenia";
 
 /** Zapisuje zlecenie z PDF i wysyła je mailem. Błąd poczty nie kasuje zlecenia — można wysłać ponownie. */
 export async function createOrder(input: StreetOrderInput): Promise<{ error: string } | { id: string }> {
-  const user = await requireStreetAutonomyUser();
+  const user = await requireStreetAutonomyUser("zlecanie");
 
   const parsed = streetOrderSchema.safeParse(input);
   if (!parsed.success) return { error: parsed.error.issues[0].message };
@@ -92,7 +94,13 @@ export async function createOrder(input: StreetOrderInput): Promise<{ error: str
 export type SendState = { error: string } | { sentTo: string } | null;
 
 export async function sendOrder(id: string, _previous: SendState, formData: FormData): Promise<SendState> {
-  await requireStreetAutonomyUser();
+  const user = await requireStreetAutonomyUser("zlecanie");
+
+  // Pracownik może dokończyć nieudaną wysyłkę, ale nie wysyła zlecenia ponownie.
+  if (!streetCan(user, "zarzadzanie")) {
+    const order = await prisma.streetOrder.findUnique({ where: { id }, select: { sentAt: true } });
+    if (order?.sentAt) return { error: "To zlecenie jest już wysłane. Ponownie może je wysłać właściciel." };
+  }
 
   const emails = parseEmails(String(formData.get("email") ?? ""));
   if (!emails) return { error: EMAIL_PROBLEM };
@@ -103,8 +111,41 @@ export async function sendOrder(id: string, _previous: SendState, formData: Form
   return problem ? { error: problem } : { sentTo: emails.join(", ") };
 }
 
+/** Oznacza jeden rozmiar zlecenia jako zrealizowany albo cofa oznaczenie. */
+export async function setLineDone(lineId: string, done: boolean) {
+  const user = await requireStreetAutonomyUser("realizacja");
+
+  // Warunek na `doneAt` zostawia pierwszy wpis, gdy dwie osoby klikną to samo.
+  await prisma.streetOrderLine.updateMany({
+    where: { id: lineId, doneAt: done ? null : { not: null } },
+    data: done ? { doneAt: new Date(), doneBy: user.name } : { doneAt: null, doneBy: null },
+  });
+  revalidatePath(LIST, "layout");
+}
+
+export type NotesState = { text: string; error?: string } | null;
+
+export async function saveWorkNotes(id: string, _previous: NotesState, formData: FormData): Promise<NotesState> {
+  const user = await requireStreetAutonomyUser("realizacja");
+
+  const text = String(formData.get("workNotes") ?? "").replace(/\r\n/g, "\n");
+  const parsed = notesField.safeParse(text);
+  if (!parsed.success) return { text, error: parsed.error.issues[0].message };
+
+  const { count } = await prisma.streetOrder.updateMany({
+    where: { id },
+    data: parsed.data
+      ? { workNotes: parsed.data, workNotesBy: user.name, workNotesAt: new Date() }
+      : { workNotes: null, workNotesBy: null, workNotesAt: null },
+  });
+  if (count === 0) return { text, error: "Tego zlecenia już nie ma." };
+  revalidatePath(LIST, "layout");
+
+  return { text: parsed.data };
+}
+
 export async function deleteOrder(id: string) {
-  await requireStreetAutonomyUser();
+  await requireStreetAutonomyUser("zarzadzanie");
 
   const order = await prisma.streetOrder.findUnique({ where: { id }, select: { pdfUrl: true, pdfPathname: true } });
   await prisma.streetOrder.deleteMany({ where: { id } });

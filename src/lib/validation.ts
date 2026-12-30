@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { StreetRole } from "@/generated/prisma/enums";
 import { parseMoney } from "@/lib/format";
 
 /** Stan zwracany przez akcje formularzy do `useActionState`. */
@@ -120,7 +121,11 @@ const newPasswordField = z
   .min(8, "Hasło musi mieć co najmniej 8 znaków")
   .max(MAX_PASSWORD, `Hasło może mieć najwyżej ${MAX_PASSWORD} znaków`);
 
-const roleField = z.enum(["ADMIN", "EMPLOYEE"], "Wybierz rolę");
+/** Rola konta albo rola w STREET AUTONOMY — takie konto nie ma dostępu do niczego innego. */
+export const ACCOUNT_TYPES = ["ADMIN", "EMPLOYEE", ...Object.values(StreetRole)] as const;
+export type AccountType = (typeof ACCOUNT_TYPES)[number];
+
+const roleField = z.enum(ACCOUNT_TYPES, "Wybierz rolę");
 
 export const userCreateSchema = z.object({
   name: text(100).min(1, "Podaj imię i nazwisko"),

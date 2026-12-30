@@ -1,9 +1,10 @@
 import { redirect } from "next/navigation";
 
 import { requireStreetAutonomyUser } from "@/lib/auth";
+import { streetCan } from "@/lib/street/access";
 
 export default async function StreetAutonomyPage() {
-  await requireStreetAutonomyUser();
+  const user = await requireStreetAutonomyUser();
 
-  redirect("/street-autonomy/kolekcje");
+  redirect(streetCan(user, "kolekcje") ? "/street-autonomy/kolekcje" : "/street-autonomy/zlecenia");
 }

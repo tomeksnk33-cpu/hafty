@@ -14,9 +14,11 @@ import { Rename } from "./rename";
 export function AssetLibrary({
   kind,
   assets,
+  canDelete,
 }: {
   kind: "model" | "logo";
   assets: (StreetAsset & { used: number })[];
+  canDelete: boolean;
 }) {
   const router = useRouter();
 
@@ -38,7 +40,7 @@ export function AssetLibrary({
                 <Rename name={asset.name} save={renameAsset.bind(null, kind, asset.id)} className="font-medium" />
                 {asset.used > 0 ? (
                   <p className="text-xs text-muted">Użyte w kolekcjach: {asset.used}×</p>
-                ) : (
+                ) : !canDelete ? null : (
                   <ConfirmAction
                     action={deleteAsset.bind(null, kind, asset.id)}
                     label="Usuń"

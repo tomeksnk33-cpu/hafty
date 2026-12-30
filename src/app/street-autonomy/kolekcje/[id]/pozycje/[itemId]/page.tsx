@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 export default async function EditItemPage(
   props: PageProps<"/street-autonomy/kolekcje/[id]/pozycje/[itemId]">,
 ) {
-  await requireStreetAutonomyUser();
+  await requireStreetAutonomyUser("kolekcje");
   const { id, itemId } = await props.params;
 
   const [item, assets] = await Promise.all([

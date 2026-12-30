@@ -9,7 +9,7 @@ import { ITEM_SELECT } from "@/lib/street/data";
 export const dynamic = "force-dynamic";
 
 export default async function CollectionsPage() {
-  await requireStreetAutonomyUser();
+  await requireStreetAutonomyUser("kolekcje");
 
   const collections = await prisma.streetCollection.findMany({
     orderBy: { createdAt: "desc" },

@@ -2,14 +2,16 @@ import Link from "next/link";
 
 import { NavLinks } from "@/components/nav-links";
 import { requireStreetAutonomyUser } from "@/lib/auth";
+import { streetCan } from "@/lib/street/access";
 
 import { logOut } from "../login/actions";
 
 export const metadata = { title: "STREET AUTONOMY" };
 
-const nav = [
+const orders = { href: "/street-autonomy/zlecenia", label: "Zlecenia produkcyjne" };
+const full = [
   { href: "/street-autonomy/kolekcje", label: "Kolekcje" },
-  { href: "/street-autonomy/zlecenia", label: "Zlecenia produkcyjne" },
+  orders,
   { href: "/street-autonomy/modele", label: "Modele" },
   { href: "/street-autonomy/logo", label: "Logo" },
 ];
@@ -23,18 +25,22 @@ export default async function StreetAutonomyLayout({ children }: { children: Rea
       <header className="border-b border-line bg-surface print:hidden">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-3 px-4 py-3">
           <div className="flex items-baseline gap-3">
-            <Link href="/street-autonomy/kolekcje" className="text-lg font-semibold tracking-tight">
+            <Link href="/street-autonomy" className="text-lg font-semibold tracking-tight">
               STREET AUTONOMY
             </Link>
-            <Link href="/" title="Wybór aplikacji" className="hidden text-sm text-muted hover:text-ink sm:inline">
-              Zmień aplikację
-            </Link>
+            {user.streetRole ? null : (
+              <Link href="/" title="Wybór aplikacji" className="hidden text-sm text-muted hover:text-ink sm:inline">
+                Zmień aplikację
+              </Link>
+            )}
           </div>
           <div className="order-3 w-full sm:order-none sm:w-auto">
-            <NavLinks items={nav} />
+            <NavLinks items={streetCan(user, "kolekcje") ? full : [orders]} />
           </div>
           <div className="ml-auto flex items-center gap-4">
-            <span className="hidden max-w-40 truncate text-sm text-muted sm:inline">{user.name}</span>
+            <Link href="/konto" title="Moje konto i zmiana hasła" className="max-w-40 truncate text-sm text-muted hover:text-ink">
+              {user.name}
+            </Link>
             <form action={logOut}>
               <button type="submit" className="text-sm text-muted hover:text-ink">
                 Wyloguj

@@ -43,12 +43,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-3 px-4 py-3">
           <div className="flex items-baseline gap-3">
             <Link
-              href={user.canUseEmbroidery ? "/pulpit" : user.clientId ? "/moje-zlecenia" : "/"}
+              href={user.canUseEmbroidery ? "/pulpit" : user.clientId ? "/moje-zlecenia" : user.streetRole ? "/street-autonomy" : "/"}
               className="text-lg font-semibold tracking-tight"
             >
-              {user.canUseEmbroidery ? "Baza haftów" : user.clientId ? "Moje zlecenia" : "Moje konto"}
+              {user.canUseEmbroidery ? "Baza haftów" : user.clientId ? "Moje zlecenia" : user.streetRole ? "STREET AUTONOMY" : "Moje konto"}
             </Link>
-            {user.clientId ? null : (
+            {user.clientId || user.streetRole ? null : (
               <Link href="/" title="Wybór aplikacji" className="text-sm text-muted hover:text-ink">
                 Zmień aplikację
               </Link>

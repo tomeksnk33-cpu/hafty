@@ -3,12 +3,14 @@ import Link from "next/link";
 import { EmptyState, PageHeader } from "@/components/page-header";
 import { requireStreetAutonomyUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { formatPieces, groupLines, productionNumber, sumPieces } from "@/lib/street/orders";
+import { streetCan } from "@/lib/street/access";
+import { formatPieces, groupLines, orderProgress, productionNumber, sumPieces } from "@/lib/street/orders";
 
 export const dynamic = "force-dynamic";
 
 export default async function OrdersPage() {
-  await requireStreetAutonomyUser();
+  const user = await requireStreetAutonomyUser();
+  const canCreate = streetCan(user, "zlecanie");
 
   const orders = await prisma.streetOrder.findMany({
     orderBy: { createdAt: "desc" },
@@ -21,16 +23,18 @@ export default async function OrdersPage() {
         title="Zlecenia produkcyjne"
         subtitle="Co i w ilu sztukach wykonać. Wykonawca dostaje PDF mailem."
         action={
-          <Link href="/street-autonomy/zlecenia/nowe" className="btn-primary">
-            + Nowe zlecenie
-          </Link>
+          canCreate ? (
+            <Link href="/street-autonomy/zlecenia/nowe" className="btn-primary">
+              + Nowe zlecenie
+            </Link>
+          ) : null
         }
       />
 
       {orders.length === 0 ? (
         <EmptyState
           title="Nie ma jeszcze żadnego zlecenia"
-          hint="Kreator poprowadzi Cię przez wybór kolekcji, modelu, rozmiarów i ilości."
+          hint={canCreate ? "Kreator poprowadzi Cię przez wybór kolekcji, modelu, rozmiarów i ilości." : undefined}
         />
       ) : (
         <ul className="card divide-y divide-line">
@@ -51,6 +55,9 @@ export default async function OrdersPage() {
                 </span>
                 <span className="font-medium">{formatPieces(sumPieces(order.lines))}</span>
                 <span className="text-sm text-muted">{order.createdAt.toLocaleDateString("pl-PL", { timeZone: "Europe/Warsaw" })}</span>
+                <span className={`text-sm ${orderProgress(order.lines).complete ? "text-muted" : "font-medium"}`}>
+                  {orderProgress(order.lines).label}
+                </span>
                 <span className={`text-sm ${order.sentAt ? "text-muted" : "font-medium text-accent"}`}>
                   {order.sentAt ? "Wysłane" : "Niewysłane"}
                 </span>

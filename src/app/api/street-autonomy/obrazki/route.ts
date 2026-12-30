@@ -4,6 +4,7 @@ import { z } from "zod";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { removeFiles, saveFile } from "@/lib/storage";
+import { streetCan } from "@/lib/street/access";
 import { nameField, STREET_FOLDER } from "@/lib/street/schema";
 import { PHOTO_MAX_BYTES } from "@/lib/uploads";
 import { fieldValue } from "@/lib/validation";
@@ -23,8 +24,8 @@ export async function POST(request: Request) {
   const user = await getCurrentUser();
 
   if (!user) return NextResponse.json({ error: "Zaloguj się ponownie." }, { status: 401 });
-  if (!user.canUseStreetAutonomy) {
-    return NextResponse.json({ error: "Nie masz dostępu do STREET AUTONOMY." }, { status: 403 });
+  if (!streetCan(user, "kolekcje")) {
+    return NextResponse.json({ error: "Nie masz uprawnień do dodawania modeli i logo." }, { status: 403 });
   }
 
   const formData = await request.formData();

@@ -5,12 +5,13 @@ import { useState } from "react";
 
 import { FormError, FormField, SubmitButton } from "@/components/form-field";
 import { useFormSubmit } from "@/lib/use-form-submit";
-import type { FormState } from "@/lib/validation";
+import { STREET_ROLES } from "@/lib/street/access";
+import type { AccountType, FormState } from "@/lib/validation";
 
 export type UserDefaults = {
   name: string;
   login: string;
-  role: "ADMIN" | "EMPLOYEE";
+  role: AccountType;
   canManageRealizations: boolean;
   canUseEmbroidery: boolean;
   canUseLaundry: boolean;
@@ -72,6 +73,7 @@ export function UserForm({
   const [laundry, setLaundry] = useState(defaults.canUseLaundry);
 
   const isAdmin = role === "ADMIN";
+  const street = role === "ADMIN" || role === "EMPLOYEE" ? null : STREET_ROLES[role];
 
   return (
     <form onSubmit={onSubmit} className="card space-y-5 p-6">
@@ -159,150 +161,165 @@ export function UserForm({
           >
             <option value="EMPLOYEE">Pracownik — prowadzi własny dziennik pracy</option>
             <option value="ADMIN">Administrator — wszystko, w tym konta i ceny</option>
+            <optgroup label="Tylko STREET AUTONOMY">
+              {Object.entries(STREET_ROLES).map(([value, { label }]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </optgroup>
           </select>
           {/* Wyszarzone pole nie jest wysyłane, więc rolę własnego konta przekazujemy ukryte. */}
           {isSelf ? <input type="hidden" name="role" value={role} /> : null}
         </FormField>
 
-        <div>
-          <p className="mb-1.5 text-sm font-medium">Dostęp do aplikacji</p>
-          <div className="overflow-hidden rounded-lg border border-line">
-            <table className="w-full text-sm">
-              <tbody className="divide-y divide-line">
-                {[
-                  {
-                    name: "canUseEmbroidery",
-                    label: "Baza haftów",
-                    hint: "Realizacje, nici i dziennik pracy.",
-                    checked: isAdmin || embroidery,
-                    onChange: setEmbroidery,
-                  },
-                  {
-                    name: "canUseLaundry",
-                    label: "Trasa pralni",
-                    hint: "Wpisywanie wypranego prania na magazyn (głosem albo dotykiem).",
-                    checked: isAdmin || laundry,
-                    onChange: setLaundry,
-                  },
-                  {
-                    name: "canUseTimeclock",
-                    label: "Rejestrator czasu pracy",
-                    hint: "Wejścia i wyjścia z rozpoznawaniem twarzy, prace i normy. Np. tablet przy drzwiach.",
-                    defaultChecked: defaults.canUseTimeclock,
-                  },
-                  {
-                    name: "canUseAttendance",
-                    label: "Lista Obecności Brzozów",
-                    hint: "Głosowe rozpoczynanie i kończenie pracy. Np. telefon lub tablet w zakładzie.",
-                    defaultChecked: defaults.canUseAttendance,
-                  },
-                  {
-                    name: "canUseLaundrySanok",
-                    label: "Pralnia Sanok",
-                    hint: "Aplikacja pralni w Sanoku.",
-                    defaultChecked: defaults.canUseLaundrySanok,
-                  },
-                  {
-                    name: "canUseStreetAutonomy",
-                    label: "STREET AUTONOMY",
-                    hint: "Modele, logo i kolekcje ubrań z wymiarami dla wykonawcy.",
-                    defaultChecked: defaults.canUseStreetAutonomy,
-                  },
-                ].map((app) => (
-                  <tr key={app.name}>
-                    <td className="px-3 py-2.5">
-                      <label htmlFor={app.name} className="block">
-                        <span className="font-medium">{app.label}</span>
-                        <span className="block text-xs text-muted">{app.hint}</span>
-                      </label>
-                    </td>
-                    <td className="w-16 px-3 py-2.5 text-center">
-                      {isAdmin ? (
-                        <input type="checkbox" checked disabled readOnly className="size-4 accent-accent" />
-                      ) : (
-                        <input
-                          id={app.name}
-                          type="checkbox"
-                          name={app.name}
-                          {...("onChange" in app
-                            ? { checked: app.checked, onChange: (event) => app.onChange!(event.target.checked) }
-                            : { defaultChecked: app.defaultChecked })}
-                          className="size-4 accent-accent"
-                        />
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <p className="field-hint">
-            {isAdmin
-              ? "Administrator ma dostęp do wszystkich aplikacji."
-              : "Osoba widzi na ekranie startowym tylko zaznaczone aplikacje."}
-          </p>
-          {state?.errors?.access ? <p className="field-error">{state.errors.access[0]}</p> : null}
-        </div>
+        {street ? <p className="text-sm text-muted">{street.hint}</p> : null}
 
-        <label className="flex items-start gap-2 text-sm">
-          <input
-            type="checkbox"
-            name="canManageRealizations"
-            defaultChecked={defaults.canManageRealizations}
-            disabled={isAdmin || !embroidery}
-            className="mt-0.5 size-4 accent-accent"
-          />
-          <span>
-            Może dodawać i edytować hafty, klientów i nici
-            <span className="block text-xs text-muted">
-              {isAdmin
-                ? "Administrator ma wszystkie uprawnienia."
-                : !embroidery
-                  ? "Wymaga dostępu do bazy haftów."
-                  : "Nie daje wglądu w ceny ani w konta innych osób."}
-            </span>
-          </span>
-        </label>
+        {/* Konto STREET AUTONOMY nie ma innych uprawnień do wyboru; ukryte pola nie idą do serwera. */}
+        {street ? null : (
+          <>
+            <div>
+              <p className="mb-1.5 text-sm font-medium">Dostęp do aplikacji</p>
+              <div className="overflow-hidden rounded-lg border border-line">
+                <table className="w-full text-sm">
+                  <tbody className="divide-y divide-line">
+                    {[
+                      {
+                        name: "canUseEmbroidery",
+                        label: "Baza haftów",
+                        hint: "Realizacje, nici i dziennik pracy.",
+                        checked: isAdmin || embroidery,
+                        onChange: setEmbroidery,
+                      },
+                      {
+                        name: "canUseLaundry",
+                        label: "Trasa pralni",
+                        hint: "Wpisywanie wypranego prania na magazyn (głosem albo dotykiem).",
+                        checked: isAdmin || laundry,
+                        onChange: setLaundry,
+                      },
+                      {
+                        name: "canUseTimeclock",
+                        label: "Rejestrator czasu pracy",
+                        hint: "Wejścia i wyjścia z rozpoznawaniem twarzy, prace i normy. Np. tablet przy drzwiach.",
+                        defaultChecked: defaults.canUseTimeclock,
+                      },
+                      {
+                        name: "canUseAttendance",
+                        label: "Lista Obecności Brzozów",
+                        hint: "Głosowe rozpoczynanie i kończenie pracy. Np. telefon lub tablet w zakładzie.",
+                        defaultChecked: defaults.canUseAttendance,
+                      },
+                      {
+                        name: "canUseLaundrySanok",
+                        label: "Pralnia Sanok",
+                        hint: "Aplikacja pralni w Sanoku.",
+                        defaultChecked: defaults.canUseLaundrySanok,
+                      },
+                      {
+                        name: "canUseStreetAutonomy",
+                        label: "STREET AUTONOMY",
+                        hint: "Modele, logo i kolekcje ubrań z wymiarami dla wykonawcy.",
+                        defaultChecked: defaults.canUseStreetAutonomy,
+                      },
+                    ].map((app) => (
+                      <tr key={app.name}>
+                        <td className="px-3 py-2.5">
+                          <label htmlFor={app.name} className="block">
+                            <span className="font-medium">{app.label}</span>
+                            <span className="block text-xs text-muted">{app.hint}</span>
+                          </label>
+                        </td>
+                        <td className="w-16 px-3 py-2.5 text-center">
+                          {isAdmin ? (
+                            <input type="checkbox" checked disabled readOnly className="size-4 accent-accent" />
+                          ) : (
+                            <input
+                              id={app.name}
+                              type="checkbox"
+                              name={app.name}
+                              {...("onChange" in app
+                                ? { checked: app.checked, onChange: (event) => app.onChange!(event.target.checked) }
+                                : { defaultChecked: app.defaultChecked })}
+                              className="size-4 accent-accent"
+                            />
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className="field-hint">
+                {isAdmin
+                  ? "Administrator ma dostęp do wszystkich aplikacji."
+                  : "Osoba widzi na ekranie startowym tylko zaznaczone aplikacje."}
+              </p>
+              {state?.errors?.access ? <p className="field-error">{state.errors.access[0]}</p> : null}
+            </div>
 
-        <label className="flex items-start gap-2 text-sm">
-          <input
-            type="checkbox"
-            name="isLaundryManager"
-            defaultChecked={defaults.isLaundryManager}
-            disabled={isAdmin || !laundry}
-            className="mt-0.5 size-4 accent-accent"
-          />
-          <span>
-            Kierownik pralni
-            <span className="block text-xs text-muted">
-              {isAdmin
-                ? "Administrator ma wszystkie uprawnienia."
-                : !laundry
-                  ? "Wymaga dostępu do trasy pralni."
-                  : "Dodaje i zmienia klientów, asortyment i trasy pralni, poprawia stan magazynu, widzi grafik i historię tras. Nie widzi i nie zmienia cen."}
-            </span>
-          </span>
-        </label>
+            <label className="flex items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                name="canManageRealizations"
+                defaultChecked={defaults.canManageRealizations}
+                disabled={isAdmin || !embroidery}
+                className="mt-0.5 size-4 accent-accent"
+              />
+              <span>
+                Może dodawać i edytować hafty, klientów i nici
+                <span className="block text-xs text-muted">
+                  {isAdmin
+                    ? "Administrator ma wszystkie uprawnienia."
+                    : !embroidery
+                      ? "Wymaga dostępu do bazy haftów."
+                      : "Nie daje wglądu w ceny ani w konta innych osób."}
+                </span>
+              </span>
+            </label>
 
-        <label className="flex items-start gap-2 text-sm">
-          <input
-            type="checkbox"
-            name="isLaundryDriver"
-            defaultChecked={defaults.isLaundryDriver}
-            disabled={isAdmin || !laundry}
-            className="mt-0.5 size-4 accent-accent"
-          />
-          <span>
-            Kierowca pralni
-            <span className="block text-xs text-muted">
-              {isAdmin
-                ? "Administrator ma wszystkie uprawnienia."
-                : !laundry
-                  ? "Wymaga dostępu do trasy pralni."
-                  : "Wybiera trasę, zabiera wyprane pranie z magazynu i wysyła trasę. Nie wpisuje prania na magazyn (chyba że jest też kierownikiem)."}
-            </span>
-          </span>
-        </label>
+            <label className="flex items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                name="isLaundryManager"
+                defaultChecked={defaults.isLaundryManager}
+                disabled={isAdmin || !laundry}
+                className="mt-0.5 size-4 accent-accent"
+              />
+              <span>
+                Kierownik pralni
+                <span className="block text-xs text-muted">
+                  {isAdmin
+                    ? "Administrator ma wszystkie uprawnienia."
+                    : !laundry
+                      ? "Wymaga dostępu do trasy pralni."
+                      : "Dodaje i zmienia klientów, asortyment i trasy pralni, poprawia stan magazynu, widzi grafik i historię tras. Nie widzi i nie zmienia cen."}
+                </span>
+              </span>
+            </label>
+
+            <label className="flex items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                name="isLaundryDriver"
+                defaultChecked={defaults.isLaundryDriver}
+                disabled={isAdmin || !laundry}
+                className="mt-0.5 size-4 accent-accent"
+              />
+              <span>
+                Kierowca pralni
+                <span className="block text-xs text-muted">
+                  {isAdmin
+                    ? "Administrator ma wszystkie uprawnienia."
+                    : !laundry
+                      ? "Wymaga dostępu do trasy pralni."
+                      : "Wybiera trasę, zabiera wyprane pranie z magazynu i wysyła trasę. Nie wpisuje prania na magazyn (chyba że jest też kierownikiem)."}
+                </span>
+              </span>
+            </label>
+
+          </>
+        )}
 
         {mode === "edit" ? (
           <label className="flex items-start gap-2 text-sm">

@@ -16,6 +16,13 @@ enum Role {
 }
 
 /// Konto osoby logującej się do aplikacji.
+/// Uprawnienia ról są w src/lib/street/access.ts.
+enum StreetRole {
+  OWNER
+  WORKER
+  CONTRACTOR
+}
+
 model User {
   id                    String   @id @default(cuid())
   /// Zapisywany małymi literami, żeby "Anna" i "anna" były tym samym loginem.
@@ -42,6 +49,9 @@ model User {
   canUseLaundrySanok    Boolean  @default(false)
   /// Dostęp do aplikacji „STREET AUTONOMY” (/street-autonomy). Administrator ma zawsze.
   canUseStreetAutonomy  Boolean  @default(false)
+  /// Konto tylko do STREET AUTONOMY: żadnej innej aplikacji, a w tej tyle, ile daje rola.
+  /// NULL = zwykłe konto pracownika (z dostępem do STREET AUTONOMY może tam wszystko).
+  streetRole            StreetRole?
   /// Ustawienia stanowiska pralni zapisane na koncie (pedał, drukarka etykiet, zapis od razu),
   /// żeby nie ginęły, gdy przeglądarka czyści dane strony.
   laundryPrefs          Json?
@@ -979,6 +989,10 @@ model StreetOrder {
   /// NULL = mail jeszcze nie wyszedł; powód w `mailError`.
   sentAt         DateTime?
   mailError      String?
+  /// Uwagi z realizacji. `notes` powstają razem ze zleceniem i są w PDF, więc się nie zmieniają.
+  workNotes      String?
+  workNotesBy    String?
+  workNotesAt    DateTime?
 
   lines StreetOrderLine[]
 
@@ -997,6 +1011,9 @@ model StreetOrderLine {
   modelName      String
   size           String
   quantity       Int
+  /// Kiedy i kto oznaczył rozmiar jako zrealizowany; NULL = do zrobienia.
+  doneAt         DateTime?
+  doneBy         String?
 
   order StreetOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
 

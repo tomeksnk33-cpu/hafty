@@ -6,7 +6,7 @@ import { cache } from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
-import { Role } from "@/generated/prisma/enums";
+import { Role, type StreetRole } from "@/generated/prisma/enums";
 import { prisma } from "@/lib/db";
 import { spendTimeLikeAVerification, verifyPassword } from "@/lib/passwords";
 import {
@@ -15,6 +15,7 @@ import {
   SESSION_COOKIE,
   SESSION_MAX_AGE,
 } from "@/lib/session";
+import { streetCan, type StreetPermission } from "@/lib/street/access";
 
 /** Zalogowana osoba razem z tym, co jej wolno. Zawsze liczona z aktualnych danych z bazy. */
 export type SessionUser = {
@@ -40,6 +41,8 @@ export type SessionUser = {
   canUseLaundrySanok: boolean;
   /** Dostęp do aplikacji „STREET AUTONOMY”. */
   canUseStreetAutonomy: boolean;
+  /** Konto tylko do STREET AUTONOMY; co tam wolno, mówi `streetCan`. */
+  streetRole: StreetRole | null;
   /** Kierownik pralni (lub administrator): klienci, asortyment i grafik pralni, bez cen. */
   canManageLaundry: boolean;
   /** Kierowca pralni (lub administrator): trasa z wydawaniem prania z magazynu. */
@@ -66,10 +69,11 @@ function toSessionUser(user: {
   canUseAttendance: boolean;
   canUseLaundrySanok: boolean;
   canUseStreetAutonomy: boolean;
+  streetRole: StreetRole | null;
   clientId: string | null;
 }): SessionUser {
-  if (user.clientId) {
-    // Konto klienta nigdy nie dostaje uprawnień pracownika — niezależnie od
+  if (user.clientId || user.streetRole) {
+    // Konto klienta i konto STREET AUTONOMY nigdy nie dostają uprawnień pracownika — niezależnie od
     // tego, co zostało w kolumnach z domyślnymi wartościami.
     return {
       id: user.id,
@@ -86,7 +90,8 @@ function toSessionUser(user: {
       canUseTimeclock: false,
       canUseAttendance: false,
       canUseLaundrySanok: false,
-      canUseStreetAutonomy: false,
+      canUseStreetAutonomy: !user.clientId,
+      streetRole: user.clientId ? null : user.streetRole,
       canManage: false,
       canSeeMoney: false,
     };
@@ -112,6 +117,7 @@ function toSessionUser(user: {
     canUseAttendance: isAdmin || user.canUseAttendance,
     canUseLaundrySanok: isAdmin || user.canUseLaundrySanok,
     canUseStreetAutonomy: isAdmin || user.canUseStreetAutonomy,
+    streetRole: null,
     canManage: isAdmin || (canUseEmbroidery && user.canManageRealizations),
     canSeeMoney: isAdmin,
   };
@@ -160,7 +166,7 @@ async function recoverAdmin(login: string, password: string) {
       role: Role.ADMIN,
       canManageRealizations: true,
     },
-    update: { passwordHash: stored, role: Role.ADMIN, active: true, clientId: null },
+    update: { passwordHash: stored, role: Role.ADMIN, active: true, clientId: null, streetRole: null },
     select: { id: true },
   });
 
@@ -231,6 +237,7 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
       canUseAttendance: true,
       canUseLaundrySanok: true,
       canUseStreetAutonomy: true,
+      streetRole: true,
       clientId: true,
       active: true,
     },
@@ -280,11 +287,15 @@ export async function requireLaundrySanokUser() {
   return user;
 }
 
-/** Wymaga dostępu do aplikacji „STREET AUTONOMY”. Bez niego — powrót do ekranu wyboru aplikacji. */
-export async function requireStreetAutonomyUser() {
+/**
+ * Wymaga dostępu do aplikacji „STREET AUTONOMY”, a w niej podanego uprawnienia.
+ * Bez dostępu — powrót do ekranu wyboru aplikacji, bez uprawnienia — na jej początek.
+ */
+export async function requireStreetAutonomyUser(permission?: StreetPermission) {
   const user = await requireUser();
 
   if (!user.canUseStreetAutonomy) redirect("/?brak=street-autonomy");
+  if (permission && !streetCan(user, permission)) redirect("/street-autonomy");
 
   return user;
 }
