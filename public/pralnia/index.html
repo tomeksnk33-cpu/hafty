@@ -140,6 +140,7 @@ main:has(#trasa.on),main:has(#magazyn.on){max-width:1800px}
   .trasaSide{position:sticky;top:110px}
   .trasaSide .card{max-height:calc(100vh - 130px);display:flex;flex-direction:column}
   .trasaSide #summary{overflow:auto;flex:1;min-height:0}
+  .trasaSide #dSummary{overflow:auto;flex:1;min-height:0}
 }
 .tStep{font-size:clamp(18px,1.6vw,26px);margin:4px 0 12px}
 .abc{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px}
@@ -359,11 +360,13 @@ dialog#scanDlg::backdrop{background:rgba(0,0,0,.7)}
   </div>
   <aside class="trasaSide">
   <div class="card">
+    <div class="sideBtns" style="margin:0 0 12px">
+      <div id="dDateBox"><label for="dDate" style="margin-top:0">Data trasy</label><input type="date" id="dDate" style="font-size:clamp(16px,1.2vw,22px);padding:10px 12px"></div>
+      <button class="btn pri" id="dSend">Koniec trasy – wyślij mail</button>
+    </div>
     <h2>Bieżąca trasa <span id="dSideLine" class="small"></span></h2>
     <div id="dSummary" class="small">Brak wpisów.</div>
     <div class="sideBtns">
-      <div id="dDateBox"><label for="dDate" style="margin-top:0">Data trasy</label><input type="date" id="dDate" style="font-size:clamp(16px,1.2vw,22px);padding:10px 12px"></div>
-      <button class="btn pri" id="dSend">Koniec trasy – wyślij mail</button>
       <div class="row">
         <button class="btn" id="dCopy">Kopiuj podsumowanie</button>
         <button class="btn del" id="dClear">Wyczyść trasę</button>
