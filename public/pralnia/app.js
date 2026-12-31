@@ -2043,6 +2043,8 @@ $("#logout").onclick = async () => {
   try { await fetch("/api/wyloguj", { method: "POST" }); } catch (e) {}
   location.href = "/login";
 };
+// ⟳ Odśwież: przeładowanie strony (wpisy i trasa w toku są zapisane na urządzeniu)
+$("#reloadBtn").onclick = () => location.reload();
 window.addEventListener("online", () => flushPending(false));
 renderList("c"); renderList("a"); ui();
 renderDrive(); renderLines(); applySettings();

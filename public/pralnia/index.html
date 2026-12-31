@@ -31,6 +31,7 @@ header a{color:inherit;text-decoration:none}
 nav{display:flex;background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:48px;z-index:4}
 nav button{flex:1;border:0;background:none;color:var(--muted);padding:12px 4px;font:inherit;font-size:14px;border-bottom:3px solid transparent}
 nav button.on{color:var(--accent);border-bottom-color:var(--accent);font-weight:600}
+nav button#reloadBtn{flex:0 0 auto;padding:12px 14px;font-size:15px;color:var(--ink);white-space:nowrap}
 @media (max-width:560px){nav{overflow-x:auto;scrollbar-width:none}nav button{flex:1 0 auto;padding:12px 8px}}
 main{max-width:720px;margin:0 auto;padding:16px}
 section{display:none} section.on{display:block}
@@ -246,6 +247,7 @@ dialog#scanDlg::backdrop{background:rgba(0,0,0,.7)}
   <button data-tab="cennik" class="adminOnly" style="display:none">Cennik</button>
   <button data-tab="grafik" id="navGrafik" style="display:none">Grafik</button>
   <button data-tab="ust">Ustawienia</button>
+  <button type="button" id="reloadBtn" title="Odśwież – przeładuj stronę" aria-label="Odśwież stronę">⟳ Odśwież</button>
 </nav>
 <main>
 <div id="banner"></div>
