@@ -190,6 +190,43 @@ export async function PATCH(request: Request) {
   return NextResponse.json({ saved: true });
 }
 
+const moveSchema = z.object({
+  no: z.number().int().positive(),
+  client: z.string().trim().min(1).max(120),
+});
+
+/**
+ * Przeniesienie paczki do innego klienta (pomyłka przy przyjęciu). Numer paczki zostaje,
+ * stan magazynu przelicza się sam. Tylko administrator; paczki już wydanej trasą nie przenosi się.
+ */
+export async function PUT(request: Request) {
+  const { denied } = await laundryUser({ admin: true });
+  if (denied) return denied;
+
+  const parsed = moveSchema.safeParse(await readJson(request));
+  if (!parsed.success) return NextResponse.json({ error: "Nieprawidłowe dane." }, { status: 400 });
+  const { no, client } = parsed.data;
+
+  const target = await prisma.laundryCatalogEntry.findFirst({
+    where: { kind: "CLIENT", name: { equals: client, mode: "insensitive" } },
+    select: { name: true },
+  });
+  if (!target) return NextResponse.json({ error: `Nie ma klienta „${client}”.` }, { status: 404 });
+
+  const pkg = await prisma.laundryStockMove.findFirst({
+    where: { kind: LaundryStockKind.WASHED, packageNo: no },
+    select: { id: true, clientName: true },
+  });
+  if (!pkg) return NextResponse.json({ error: `Nie ma paczki nr ${no}.` }, { status: 404 });
+  const taken = await prisma.laundryStockMove.count({ where: { fromPackageNo: no } });
+  if (taken > 0) {
+    return NextResponse.json({ error: `Paczka nr ${no} jest już wydana trasą. Popraw trasę albo stan magazynu.` }, { status: 409 });
+  }
+
+  await prisma.laundryStockMove.update({ where: { id: pkg.id }, data: { clientName: target.name } });
+  return NextResponse.json({ moved: true, from: pkg.clientName, client: target.name });
+}
+
 /**
  * Usunięcie jednego wpisu przyjęcia na magazyn (albo korekty), np. pomyłkowego.
  * Stan magazynu przelicza się sam. Tylko administrator, z hasłem jak przy trasach.
