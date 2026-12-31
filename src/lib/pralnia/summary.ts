@@ -60,7 +60,10 @@ export function renderRouteMail({
   device,
   finishedAt,
   lines,
+  packageNames,
 }: {
+  /** Numery paczek do pokazania (np. „12-31/12”); bez wpisu — sam numer. */
+  packageNames?: Map<number, string>;
   workerName: string;
   /** Stała trasa wybrana przez kierowcę. */
   lineName?: string | null;
@@ -88,7 +91,7 @@ export function renderRouteMail({
     text += `${client}\n`;
     html += `<tr><td colspan="2" style="background:#eef3fa;font-weight:bold">${esc(client)}</td></tr>`;
     for (const [key, { quantity, unit, weightKg, packages }] of items) {
-      const pk = packages.length ? ` (paczki nr ${packages.join(", ")})` : "";
+      const pk = packages.length ? ` (paczki nr ${packages.map((n) => packageNames?.get(n) ?? n).join(", ")})` : "";
       text += `  - ${itemName(key)}${pk}: ${formatQty(quantity, unit, weightKg)}\n`;
       html += `<tr><td style="padding-left:18px;border-bottom:1px solid #eee">${esc(itemName(key) + pk)}</td><td align="right" style="border-bottom:1px solid #eee">${esc(formatQty(quantity, unit, weightKg))}</td></tr>`;
     }

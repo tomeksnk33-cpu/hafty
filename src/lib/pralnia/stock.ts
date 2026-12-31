@@ -11,6 +11,25 @@ export const unitIn = (unit: "szt" | "kg" | "szt_kg" | undefined) =>
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
+const dayMonth = new Intl.DateTimeFormat("pl-PL", { timeZone: "Europe/Warsaw", day: "2-digit", month: "2-digit" });
+
+/** Numer paczki do pokazania: „12-31/12” (numer w miesiącu-dzień/miesiąc), a dla starszych paczek sam numer. */
+export function packageName(no: number | null, monthNo: number | null, at: Date) {
+  if (no === null) return null;
+  if (monthNo === null) return String(no);
+  return `${monthNo}-${dayMonth.format(at).replace(".", "/")}`;
+}
+
+/** Nazwy paczek po numerach (mail z trasą, komunikaty). */
+export async function packageNames(nos: number[]) {
+  if (!nos.length) return new Map<number, string>();
+  const rows = await prisma.laundryStockMove.findMany({
+    where: { kind: LaundryStockKind.WASHED, packageNo: { in: nos } },
+    select: { packageNo: true, monthNo: true, createdAt: true },
+  });
+  return new Map(rows.map((r) => [r.packageNo!, packageName(r.packageNo, r.monthNo, r.createdAt)!]));
+}
+
 export type StockRow = { client: string; item: string; unit: "szt" | "kg" | "szt_kg"; qty: number; kg: number; parts?: number[] };
 
 type PartCols = { part1: number | null; part2: number | null; part3: number | null; part4: number | null; part5: number | null };
@@ -102,6 +121,7 @@ export async function stockPackages(stock?: StockRow[]): Promise<StockPackage[]>
     orderBy: [{ createdAt: "asc" }, { packageNo: "asc" }],
     select: {
       packageNo: true,
+      monthNo: true,
       clientName: true,
       itemName: true,
       unit: true,
@@ -125,6 +145,8 @@ export async function stockPackages(stock?: StockRow[]): Promise<StockPackage[]>
     })
     .map((m) => ({
       no: m.packageNo,
+      nr: packageName(m.packageNo, m.monthNo, m.createdAt),
+      mno: m.monthNo,
       client: m.clientName,
       item: m.itemName,
       unit: unitOut(m.unit),

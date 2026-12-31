@@ -4,7 +4,7 @@ import { z } from "zod";
 import { LaundryStockKind, LaundryUnit } from "@/generated/prisma/enums";
 import { prisma } from "@/lib/db";
 import { DELETE_PASSWORD, laundryUser } from "@/lib/pralnia/access";
-import { currentStock, partsCols, partsIn, partsOut, stockPackages, unitIn, unitOut } from "@/lib/pralnia/stock";
+import { currentStock, packageName, partsCols, partsIn, partsOut, stockPackages, unitIn, unitOut } from "@/lib/pralnia/stock";
 
 export const dynamic = "force-dynamic";
 
@@ -75,6 +75,7 @@ export async function GET() {
         part4: true,
         part5: true,
         packageNo: true,
+        monthNo: true,
         workerName: true,
         createdAt: true,
       },
@@ -87,6 +88,8 @@ export async function GET() {
     recent: recent.map((m) => ({
       id: m.id,
       no: m.packageNo,
+      nr: packageName(m.packageNo, m.monthNo, m.createdAt),
+      mno: m.monthNo,
       kind: m.kind === LaundryStockKind.CORRECTION ? "korekta" : "wyprane",
       client: m.clientName,
       item: m.itemName,
@@ -116,10 +119,10 @@ export async function POST(request: Request) {
   const done = await prisma.laundryStockMove.findMany({
     where: { batchId: id },
     orderBy: { packageNo: "asc" },
-    select: { packageNo: true },
+    select: { packageNo: true, monthNo: true, createdAt: true },
   });
   if (done.length) {
-    return NextResponse.json({ saved: true, duplicate: true, packages: done.map((m) => m.packageNo) });
+    return NextResponse.json({ saved: true, duplicate: true, packages: done.map((m) => m.packageNo), labels: done.map(labelOut) });
   }
 
   // jednostka z asortymentu na serwerze, gdy pozycja nadal istnieje
@@ -136,8 +139,27 @@ export async function POST(request: Request) {
     .map((r) => Number(r.n))
     .sort((a, b) => a - b);
 
-  await prisma.laundryStockMove.createMany({
-    data: entries.map((e, i) => {
+  // numer w miesiącu: od 1 z początkiem każdego miesiąca (czas polski); blokada, żeby dwie partie naraz nie dostały tych samych
+  const at = new Date();
+  const worker = { name: user.name, id: user.id };
+  const monthNos = await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(470001)`;
+    const [{ m }] = await tx.$queryRaw<{ m: number }[]>`
+      SELECT COALESCE(MAX("monthNo"), 0)::int AS m FROM "LaundryStockMove"
+      WHERE kind = 'WASHED' AND "monthNo" IS NOT NULL
+        AND "createdAt" >= ((date_trunc('month', now() AT TIME ZONE 'Europe/Warsaw') AT TIME ZONE 'Europe/Warsaw') AT TIME ZONE 'UTC')`;
+    const list = entries.map((_, i) => m + i + 1);
+    await tx.laundryStockMove.createMany({ data: rows(list) });
+    return list;
+  });
+
+  return NextResponse.json(
+    { saved: true, packages: numbers, labels: numbers.map((no, i) => labelOut({ packageNo: no, monthNo: monthNos[i], createdAt: at })) },
+    { status: 201 },
+  );
+
+  function rows(monthNos: number[]) {
+    return entries.map((e, i) => {
       let unit = units.get(e.item.toLowerCase()) ?? unitIn(e.unit);
       if (unit === LaundryUnit.SZT_KG && e.kg === undefined) unit = unitIn(e.unit === "szt_kg" ? "szt" : e.unit);
       return {
@@ -149,15 +171,22 @@ export async function POST(request: Request) {
         weightKg: unit === LaundryUnit.SZT_KG ? r2(e.kg ?? 0) : null,
         ...partsCols(unit === LaundryUnit.SZT_KG ? partsIn(e) : null),
         packageNo: numbers[i],
-        workerName: user.name,
-        userId: user.id,
+        monthNo: monthNos[i],
+        createdAt: at,
+        workerName: worker.name,
+        userId: worker.id,
         batchId: id,
       };
-    }),
-  });
-
-  return NextResponse.json({ saved: true, packages: numbers }, { status: 201 });
+    });
+  }
 }
+
+const labelOut = (m: { packageNo: number | null; monthNo: number | null; createdAt: Date }) => ({
+  no: m.packageNo,
+  mno: m.monthNo,
+  nr: packageName(m.packageNo, m.monthNo, m.createdAt),
+  at: m.createdAt,
+});
 
 /** Korekta stanu jednej pozycji (np. pomyłka, zgubione). Kierownik pralni albo administrator. */
 export async function PATCH(request: Request) {
@@ -215,12 +244,13 @@ export async function PUT(request: Request) {
 
   const pkg = await prisma.laundryStockMove.findFirst({
     where: { kind: LaundryStockKind.WASHED, packageNo: no },
-    select: { id: true, clientName: true },
+    select: { id: true, clientName: true, monthNo: true, createdAt: true },
   });
   if (!pkg) return NextResponse.json({ error: `Nie ma paczki nr ${no}.` }, { status: 404 });
   const taken = await prisma.laundryStockMove.count({ where: { fromPackageNo: no } });
   if (taken > 0) {
-    return NextResponse.json({ error: `Paczka nr ${no} jest już wydana trasą. Popraw trasę albo stan magazynu.` }, { status: 409 });
+    const nr = packageName(no, pkg.monthNo, pkg.createdAt);
+    return NextResponse.json({ error: `Paczka nr ${nr} jest już wydana trasą. Popraw trasę albo stan magazynu.` }, { status: 409 });
   }
 
   await prisma.laundryStockMove.update({ where: { id: pkg.id }, data: { clientName: target.name } });
