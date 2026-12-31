@@ -397,6 +397,9 @@ model LaundryStockMove {
   part5      Int?
   /// Numer paczki (tylko przyjęcie wypranego prania): drukowany na etykiecie i w raporcie.
   packageNo  Int?             @unique
+  /// Numer paczki w miesiącu (od 1 w każdym miesiącu, czas polski) — na etykiecie „12-31/12”.
+  /// Puste dla paczek sprzed numeracji miesięcznej (pokazują packageNo).
+  monthNo    Int?
   workerName String
   userId     String?
   /// Partia przyjęcia nadana przez urządzenie (ponowne wysłanie nie dubluje).

@@ -438,7 +438,7 @@ async function saveEntries(entries) {
   save();
   const ok = await flushPending(false);
   // etykieta po zapisie, bo numer paczki nadaje serwer (bez internetu: etykieta bez numeru)
-  if (autoLabel()) { const nos = packNos.get(id) || []; printEntryLabels(entries.map((e, i) => ({ ...e, no: nos[i] }))); }
+  if (autoLabel()) { const nos = packNos.get(id) || []; printEntryLabels(entries.map((e, i) => ({ ...e, ...(nos[i] || {}) }))); }
   log((ok ? "✓ Zapisano: " : "Zapisze się po powrocie internetu: ") + entries.map(e => e.client + " – " + e.item + " " + fmtEntry(e)).join("; "), ok ? "ok" : "warn");
   return ok;
 }
@@ -546,7 +546,7 @@ async function flushPending(verbose) {
   let ok = true;
   for (const p of [...local.pending]) {
     try {
-      if (p.kind === "magazyn") { const r = await api("magazyn", { method: "POST", body: { id: p.id, entries: p.route } }); if (r && r.packages) packNos.set(p.id, r.packages); }
+      if (p.kind === "magazyn") { const r = await api("magazyn", { method: "POST", body: { id: p.id, entries: p.route } }); if (r && r.packages) packNos.set(p.id, r.labels || r.packages.map(no => ({ no }))); }
       else await api("trasy", { method: "POST", body: p });
       local.pending = local.pending.filter(x => x.id !== p.id); save();
       log(p.kind === "magazyn" ? "Zapisano na magazynie" : "Wysłano podsumowanie trasy", "ok");
@@ -1425,7 +1425,9 @@ async function loadStock() {
 }
 const skey = (client, item, unit) => client + "\u0000" + item + "\u0000" + (unit || "szt");
 const lineOfClient = name => { const c = cat().clients.find(x => x.name === name); return c && c.lineId ? lineName(c.lineId) : ""; };
-const pkNo = no => no != null ? "nr " + no : "bez nr";
+const pkNo = p => p.no != null ? "nr " + pn(p) : "bez nr";
+// numer paczki do pokazania: „12-31/12” (numer w miesiącu-dzień/miesiąc przyjęcia); starsze paczki: sam numer
+const pn = p => p.nr ?? (p.no != null ? String(p.no) : "");
 const packagesOf = (client, item, unit) => st.packages.filter(p => p.client === client && (item === undefined || (p.item === item && p.unit === unit)));
 const paczek = n => n === 1 ? "1 paczka" : n + (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? " paczki" : " paczek");
 // okno „Stan magazynu”: paczki każdego klienta (podgląd) i stan pozycji (kierownik może poprawić)
@@ -1440,7 +1442,7 @@ function renderStock() {
     for (const [c, idx] of by) {
       const ln = lineOfClient(c), pk = packagesOf(c);
       h += `<tr><th colspan=4>${esc(c)}${ln ? ` <span class='small'>· trasa ${esc(ln)}</span>` : ""}${pk.length ? ` <span class='small'>· ${paczek(pk.length)}</span>` : ""}</th></tr>`;
-      for (const p of pk) h += `<tr><td class='n'><b>${pkNo(p.no)}</b></td><td>${esc(p.item)}</td><td class='n'>${fmtEntry(p)}</td><td class='small'>${esc(whenText(p.date))} · ${esc(p.worker)}${local.isAdmin && p.no != null ? ` <button class='btn' data-mv='${p.no}'>Zmień klienta</button>` : ""}</td></tr>`;
+      for (const p of pk) h += `<tr><td class='n'><b>${esc(pkNo(p))}</b></td><td>${esc(p.item)}</td><td class='n'>${fmtEntry(p)}</td><td class='small'>${esc(whenText(p.date))} · ${esc(p.worker)}${local.isAdmin && p.no != null ? ` <button class='btn' data-mv='${p.no}'>Zmień klienta</button>` : ""}</td></tr>`;
       for (const i of idx) {
         const s = st.stock[i], neg = s.qty < 0 || s.kg < 0;
         h += `<tr class='stSum'><td class='small'>razem</td><td>${esc(s.item)}</td><td class='n${neg ? " bad" : ""}'><b>${fmtEntry(s)}</b></td><td class='n'>${local.canManage ? `<button class='btn' data-fix='${i}'>Popraw</button>` : ""}</td></tr>`;
@@ -1450,7 +1452,7 @@ function renderStock() {
     $("#stList").querySelectorAll("[data-fix]").forEach(b => b.onclick = () => fixStock(st.stock[+b.dataset.fix]));
     $("#stList").querySelectorAll("[data-mv]").forEach(b => b.onclick = () => movePackage(st.packages.find(p => p.no === +b.dataset.mv)));
   }
-  $("#stRecent").innerHTML = st.recent.length ? "<table>" + st.recent.map((m, i) => `<tr><td class='small'>${esc(whenText(m.date))} · ${esc(m.worker)}${m.kind === "korekta" ? " · korekta" : m.no != null ? ` · <b>nr ${m.no}</b> <button class='btn' data-rl='${i}' title='Drukuj etykietę paczki nr ${m.no}'>🏷 Etykieta</button>` : ""}</td><td>${esc(m.client)}</td><td>${esc(m.item)}</td><td class='n' style='white-space:nowrap'>${esc(hasParts(m) ? labelItems(m).slice(m.item.length + 1) : fmtEntry(m)).replace(/\n/g, "<br>")}</td>${local.isAdmin ? `<td class='n' style='white-space:nowrap'>${m.no != null ? `<button class='btn' data-mv='${i}'>Zmień klienta</button> ` : ""}<button class='btn del' data-rx='${i}'>Usuń</button></td>` : ""}</tr>`).join("") + "</table>" : "<p class='small'>Brak.</p>";
+  $("#stRecent").innerHTML = st.recent.length ? "<table>" + st.recent.map((m, i) => `<tr><td class='small'>${esc(whenText(m.date))} · ${esc(m.worker)}${m.kind === "korekta" ? " · korekta" : m.no != null ? ` · <b>nr ${esc(pn(m))}</b> <button class='btn' data-rl='${i}' title='Drukuj etykietę paczki nr ${esc(pn(m))}'>🏷 Etykieta</button>` : ""}</td><td>${esc(m.client)}</td><td>${esc(m.item)}</td><td class='n' style='white-space:nowrap'>${esc(hasParts(m) ? labelItems(m).slice(m.item.length + 1) : fmtEntry(m)).replace(/\n/g, "<br>")}</td>${local.isAdmin ? `<td class='n' style='white-space:nowrap'>${m.no != null ? `<button class='btn' data-mv='${i}'>Zmień klienta</button> ` : ""}<button class='btn del' data-rx='${i}'>Usuń</button></td>` : ""}</tr>`).join("") + "</table>" : "<p class='small'>Brak.</p>";
   $("#stRecent").querySelectorAll("[data-mv]").forEach(b => b.onclick = () => movePackage(st.recent[+b.dataset.mv]));
   $("#stRecent").querySelectorAll("[data-rx]").forEach(b => b.onclick = () => deleteStockEntry(st.recent[+b.dataset.rx]));
   $("#stRecent").querySelectorAll("[data-rl]").forEach(b => b.onclick = () => printPackageLabel(st.recent[+b.dataset.rl]));
@@ -1466,17 +1468,17 @@ async function deleteStockEntry(m) {
 // pomyłka przy przyjęciu: administrator przenosi paczkę do innego klienta (numer zostaje)
 async function movePackage(m) {
   if (!m || m.no == null) return;
-  const a = await ask(`Paczka nr ${m.no}: ${m.client} – ${m.item} ${fmtEntry(m)}\nDo którego klienta przenieść?`, "");
+  const a = await ask(`Paczka nr ${pn(m)}: ${m.client} – ${m.item} ${fmtEntry(m)}\nDo którego klienta przenieść?`, "");
   if (a === null || !a.trim()) return;
   const cl = cat().clients;
   const c = cl.find(x => norm(x.name) === norm(a.trim())) || findClient(a);
   if (!c) { bigAlert(`Nie znam klienta „${a.trim()}”. Sprawdź nazwę w zakładce Klienci.`); return; }
-  if (c.name === m.client) { bigAlert(`Paczka nr ${m.no} już jest klienta ${c.name}.`); return; }
-  if (!await bigYes(`Przenieść paczkę nr ${m.no} z „${m.client}” do „${c.name}”?`)) return;
+  if (c.name === m.client) { bigAlert(`Paczka nr ${pn(m)} już jest klienta ${c.name}.`); return; }
+  if (!await bigYes(`Przenieść paczkę nr ${pn(m)} z „${m.client}” do „${c.name}”?`)) return;
   try { await api("magazyn", { method: "PUT", body: { no: m.no, client: c.name } }); }
   catch (e) { bigAlert("Nie przeniesiono: " + e.message); return; }
   await loadStock();
-  if (await bigYes(`✓ Paczka nr ${m.no} jest teraz klienta ${c.name}. Wydrukować nową etykietę?`)) printPackageLabel({ ...m, client: c.name });
+  if (await bigYes(`✓ Paczka nr ${pn(m)} jest teraz klienta ${c.name}. Wydrukować nową etykietę?`)) printPackageLabel({ ...m, client: c.name });
 }
 // korekta: kierownik podaje, ile faktycznie jest
 async function fixStock(s) {
@@ -1502,15 +1504,15 @@ $("#stRecentRefresh").onclick = () => loadStock();
 $("#stRecentClose").onclick = () => $("#stRecentDlg").close();
 function printPackageLabel(m) {
   if (!m) return;
-  log("Etykieta paczki nr " + m.no, "ok");
-  printLabelData([{ no: m.no, line: lineOfClient(m.client) || "bez trasy", client: m.client, date: shortDate(new Date(m.date)), items: labelItems(m) }]);
+  log("Etykieta paczki nr " + pn(m), "ok");
+  printLabelData([{ ...labelHead(m, m.date), line: lineOfClient(m.client) || "bez trasy", client: m.client, items: labelItems(m) }]);
 }
 
 // ---------- raport do druku: osobna strona dla każdej trasy ----------
 // Stan magazynu (pranie do wydania) pogrupowany po trasach kierowców + zgłoszenia „do odebrania”.
 // Komenda głosowa „drukuj raport” albo przycisk 🖨 przy stanie magazynu.
 // numery paczek w raporcie: „12, 15, 18 (3)”
-const pkCell = list => list.length ? list.map(p => p.no ?? "?").join(", ") + (list.length > 1 ? ` (${list.length})` : "") : "";
+const pkCell = list => list.length ? list.map(p => p.no != null ? pn(p) : "?").join(", ") + (list.length > 1 ? ` (${list.length})` : "") : "";
 async function printReport(spoken) {
   if (local.route.length) {
     const msg = "Najpierw zapisz wyprane pranie na magazyn, potem drukuj raport.";
@@ -1597,17 +1599,23 @@ function qrSvg(rows) {
 }
 function labelHtml({ no, line, client, items, date, qr }) {
   const lines = items.split("\n").length, col = lines > 1, many = lines > 4;
-  return `<div class="lbl${qr ? " qr" : ""}">${qr ? qrSvg(qr) : ""}<div class="lbTop">${no != null ? `<span class="lbNo">${esc(String(no))}</span>` : ""}<span class="lbLine">${esc(line || "")}</span><span>${esc(date)}</span></div>` +
+  return `<div class="lbl${qr ? " qr" : ""}">${qr ? qrSvg(qr) : ""}<div class="lbTop"><span class="lbHead">${no != null ? `<span class="lbNo">${esc(String(no))}</span>` : ""}${esc(date)}</span><span class="lbLine">${esc(line || "")}</span></div>` +
     `<div class="lbClient" style="font-size:${fitPt(client, many ? 10 : col ? 12 : 15, Math.round((many ? 20 : col ? 17 : 14) * (qr ? 0.63 : 1)))}pt${col ? ";max-height:" + (many ? 5 : 7) + "mm" : ""}">${esc(client)}</div>` +
     `<div class="lbItems" style="font-size:${many ? 5.8 : col ? 7 : items.length > 60 ? 6.5 : 8}pt${col ? ";max-height:" + (many ? 15 : 13) + "mm" : ""}">${esc(items)}</div></div>`;
 }
-const shortDate = d => d.toLocaleDateString("pl-PL", { day: "2-digit", month: "2-digit" }) + "\u2003\u2003" + d.toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" });
+// nagłówek etykiety: duży numer w miesiącu, po dwóch spacjach „-31/12 - 18:30” (dzień/miesiąc - godzina przyjęcia); pk = numer paczki w kodzie QR
+function labelHead(e, when) {
+  const d = new Date(when || e.at || e.date || Date.now());
+  const dm = String(d.getDate()).padStart(2, "0") + "/" + String(d.getMonth() + 1).padStart(2, "0");
+  const big = e.mno ?? e.no;
+  return { no: big ?? undefined, pk: e.no ?? undefined, date: (big != null ? "\u00a0\u00a0-" : "") + dm + " - " + d.toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" }) };
+}
 // Etykiety idą na drukarkę wybraną w Ustawieniach przez program pomocniczy na tym komputerze
 // (bez okna drukowania). Bez programu albo bez wybranej drukarki: zwykłe okno drukowania Chrome.
 const HELPER = "http://127.0.0.1:47800";
 const asciiJson = o => JSON.stringify(o).replace(/[\u007f-\uffff]/g, c => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
 async function printLabelData(list) {
-  if ((local.settings || {}).labelQr) list = list.map(l => l.no != null ? { ...l, qr: qrRows(qrText(l.no)) } : l);
+  if ((local.settings || {}).labelQr) list = list.map(l => (l.pk ?? l.no) != null ? { ...l, qr: qrRows(qrText(l.pk ?? l.no)) } : l);
   if (local.labelPrinter) {
     try {
       const ctrl = new AbortController(); const tm = setTimeout(() => ctrl.abort(), 15000);
@@ -1620,12 +1628,12 @@ async function printLabelData(list) {
   doPrint(list.map(labelHtml).join(""), LABEL_SIZE, "lb");
 }
 function printEntryLabels(entries) {
-  const date = shortDate(new Date());
-  printLabelData(entries.map(e => ({ no: e.no ?? undefined, line: lineOfClient(e.client) || "bez trasy", client: e.client, date, items: labelItems(e) })));
+  const now = Date.now();
+  printLabelData(entries.map(e => ({ ...labelHead(e, e.at || now), line: lineOfClient(e.client) || "bez trasy", client: e.client, items: labelItems(e) })));
 }
 function printTestLabel() {
   const c = cat().clients[0];
-  printLabelData([{ no: 123, line: c ? lineOfClient(c.name) || "Trasa" : "Trasa", client: c ? c.name : "Hotel Pod Lipami", date: shortDate(new Date()),
+  printLabelData([{ ...labelHead({ mno: 12, no: 123 }), line: c ? lineOfClient(c.name) || "Trasa" : "Trasa", client: c ? c.name : "Hotel Pod Lipami",
     items: "pościel 20 szt. · 8 kg · ręczniki 35 szt. · 12,5 kg" }]);
 }
 // wybór drukarki etykiet (lista z programu pomocniczego), zapamiętany na tym komputerze
@@ -1786,7 +1794,7 @@ function drvPackages(client) {
   const sent = new Set(local.pending.filter(p => p.kind !== "magazyn" && !p.saved).flatMap(p => (p.route || []).map(r => r.pkg).filter(Boolean)));
   return st.packages.filter(p => p.client === client && p.no != null && !sent.has(p.no)).sort((x, y) => x.no - y.no);
 }
-const pkgEntry = p => p.unit === "szt_kg" ? { unit: p.unit, qty: p.qty, kg: p.kg, ...(hasParts(p) ? { parts: [...p.parts] } : {}), pkg: p.no } : { unit: p.unit, qty: p.qty, pkg: p.no };
+const pkgEntry = p => p.unit === "szt_kg" ? { unit: p.unit, qty: p.qty, kg: p.kg, ...(hasParts(p) ? { parts: [...p.parts] } : {}), pkg: p.no, pn: pn(p) } : { unit: p.unit, qty: p.qty, pkg: p.no, pn: pn(p) };
 // pranie bez numeru paczki (korekty, stare przyjęcia): stan minus paczki jeszcze niezaznaczone
 function drvLeftovers(client) {
   const chosen = new Set(local.drv.route.filter(r => r.client === client && r.pkg).map(r => r.pkg));
@@ -1811,7 +1819,7 @@ function renderDriveItems(c) {
     const on = inRoute.has(p.no);
     const b = document.createElement("button");
     b.className = "tile pkg" + (on ? " done" : "");
-    b.innerHTML = `<span>${on ? "☑" : "☐"} Paczka nr ${esc(String(p.no))}</span><span class='sub'>${esc(p.item)} · ${fmtEntry(p)}</span>` + (on ? "<span class='got'>✓ w trasie</span>" : "");
+    b.innerHTML = `<span>${on ? "☑" : "☐"} Paczka nr ${esc(pn(p))}</span><span class='sub'>${esc(p.item)} · ${fmtEntry(p)}</span>` + (on ? "<span class='got'>✓ w trasie</span>" : "");
     b.onclick = () => {
       if (on) { local.drv.route.splice(inRoute.get(p.no), 1); if (!local.drv.route.length) local.drv.routeId = null; save(); renderDrive(); }
       else drvAdd(c, p.item, pkgEntry(p));
@@ -1853,14 +1861,14 @@ function renderDriveSummary() {
   let h = "";
   for (const [c, idx] of byClient) {
     h += `<div class='rClient'>${esc(c)}</div>`;
-    for (const i of idx) { const r = route[i]; h += `<div class='rRow'><span class='nm'>${r.pkg ? "<b>nr " + esc(String(r.pkg)) + "</b> " : ""}${esc(r.item)}</span><span class='q'>${fmtEntry(r)}</span><button data-del='${i}' aria-label='Usuń wpis' title='Usuń wpis'>✕</button></div>`; }
+    for (const i of idx) { const r = route[i]; h += `<div class='rRow'><span class='nm'>${r.pkg ? "<b>nr " + esc(String(r.pn ?? r.pkg)) + "</b> " : ""}${esc(r.item)}</span><span class='q'>${fmtEntry(r)}</span><button data-del='${i}' aria-label='Usuń wpis' title='Usuń wpis'>✕</button></div>`; }
   }
   const npk = route.filter(r => r.pkg).length;
   h += `<div class='rTotal'>Klientów: <b>${byClient.size}</b> · ${npk ? `paczek: <b>${npk}</b>` : `wpisów: <b>${route.length}</b>`}</div>`;
   $("#dSummary").innerHTML = h;
   $("#dSummary").querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
     const r = route[+b.dataset.del]; if (!r) return;
-    if (!await bigYes(`Usunąć z trasy: ${r.client} – ${r.pkg ? "paczka nr " + r.pkg + ", " : ""}${r.item} ${fmtEntry(r)}? Pranie wróci do magazynu.`)) return;
+    if (!await bigYes(`Usunąć z trasy: ${r.client} – ${r.pkg ? "paczka nr " + (r.pn ?? r.pkg) + ", " : ""}${r.item} ${fmtEntry(r)}? Pranie wróci do magazynu.`)) return;
     route.splice(+b.dataset.del, 1); if (!route.length) local.drv.routeId = null;
     save(); renderDrive();
   });
@@ -1881,18 +1889,18 @@ function scanBeep(ok) {
 // dodaje paczkę do bieżącej trasy kierowcy; zwraca {ok, msg}
 async function drvAddPackage(no) {
   const sent = local.pending.filter(p => p.kind !== "magazyn" && !p.saved).some(p => (p.route || []).some(r => r.pkg === no));
-  if (sent) return { ok: false, msg: `Paczka nr ${no} jest już w wysłanej trasie.` };
+  if (sent) return { ok: false, msg: `Ta paczka jest już w wysłanej trasie.` };
   const inRoute = local.drv.route.find(r => r.pkg === no);
-  if (inRoute) return { ok: false, msg: `Paczka nr ${no} (${inRoute.client}) jest już w trasie.` };
+  if (inRoute) return { ok: false, msg: `Paczka nr ${inRoute.pn ?? no} (${inRoute.client}) jest już w trasie.` };
   let p = st.packages.find(x => x.no === no);
   if (!p) { await loadStock(); p = st.packages.find(x => x.no === no); }
-  if (!p) return { ok: false, msg: `Paczki nr ${no} nie ma w magazynie (już wydana albo usunięta).` };
+  if (!p) return { ok: false, msg: `Tej paczki nie ma w magazynie (już wydana albo usunięta).` };
   const c = cat().clients.find(x => x.name === p.client);
-  if (!c) return { ok: false, msg: `Paczka nr ${no}: nie znam klienta „${p.client}”.` };
+  if (!c) return { ok: false, msg: `Paczka nr ${pn(p)}: nie znam klienta „${p.client}”.` };
   const other = local.drv.line && !inLine(c, local.drv.line);
   if (!local.drv.line) local.drv.line = c.lineId || ALL;
   drvAdd(c, p.item, pkgEntry(p));
-  return { ok: true, msg: `✓ Paczka nr ${no} – ${c.name}, ${p.item} ${fmtEntry(p)}` + (other ? " (klient z innej trasy)" : "") };
+  return { ok: true, msg: `✓ Paczka nr ${pn(p)} – ${c.name}, ${p.item} ${fmtEntry(p)}` + (other ? " (klient z innej trasy)" : "") };
 }
 const scan = { stream: null, timer: 0, last: "", lastAt: 0, busy: false, det: null, cv: null, n: 0 };
 function loadJsQr() {
@@ -1958,7 +1966,7 @@ $("#scanDlg").addEventListener("close", () => { scanStop(); renderDrive(); });
 async function openedPackage() {
   const no = scanNo(location.search); if (no == null) return;
   history.replaceState(null, "", location.pathname + location.hash);
-  if (!local.canDrive) { bigAlert(`Paczka nr ${no}. Do trasy dodaje ją kierowca.`); return; }
+  if (!local.canDrive) { bigAlert(`To kod paczki. Do trasy dodaje ją kierowca.`); return; }
   document.querySelector("nav button[data-tab=trasa]")?.click();
   const r = await drvAddPackage(no);
   scanBeep(r.ok); bigAlert(r.msg);

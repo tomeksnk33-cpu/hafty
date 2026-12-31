@@ -6,7 +6,7 @@ import { LaundryCatalogKind, LaundryStockKind, LaundryUnit } from "@/generated/p
 import { prisma } from "@/lib/db";
 import { DELETE_PASSWORD, laundryUser } from "@/lib/pralnia/access";
 import { describeDevice } from "@/lib/pralnia/device";
-import { partsCols, partsIn } from "@/lib/pralnia/stock";
+import { packageNames, partsCols, partsIn } from "@/lib/pralnia/stock";
 import { mailErrorText } from "@/lib/mail";
 import { mailConfigured, sendMail } from "@/lib/pralnia/mail";
 import { renderRouteMail } from "@/lib/pralnia/summary";
@@ -156,7 +156,8 @@ export async function POST(request: Request) {
         select: { fromPackageNo: true },
       });
       if (dup.length || new Set(pkgs).size !== pkgs.length) {
-        const nos = dup.length ? dup.map((d) => d.fromPackageNo).join(", ") : pkgs.join(", ");
+        const names = await packageNames(pkgs);
+        const nos = (dup.length ? dup.map((d) => d.fromPackageNo!) : pkgs).map((n) => names.get(n) ?? n).join(", ");
         return NextResponse.json({ error: `Paczka nr ${nos} jest już zabrana inną trasą. Usuń ją z trasy.` }, { status: 409 });
       }
     }
@@ -208,7 +209,8 @@ export async function POST(request: Request) {
       mailError = "Serwer nie ma skonfigurowanej poczty (SMTP).";
     } else {
       try {
-        await sendMail(renderRouteMail({ workerName: saved.workerName, lineName: saved.lineName, device: saved.device, finishedAt: saved.finishedAt, lines: saved.entries }));
+        const names = await packageNames(saved.entries.flatMap((e) => (e.packageNo === null ? [] : [e.packageNo])));
+        await sendMail(renderRouteMail({ workerName: saved.workerName, lineName: saved.lineName, device: saved.device, finishedAt: saved.finishedAt, lines: saved.entries, packageNames: names }));
         mailedAt = new Date();
         await prisma.laundryRoute.update({ where: { id }, data: { mailedAt } });
       } catch (error) {

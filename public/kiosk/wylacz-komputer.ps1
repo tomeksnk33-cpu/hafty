@@ -15,7 +15,7 @@ param(
   [string[]]$Origins = @("https://gtm-bukowski.vercel.app")
 )
 
-$Version = "8"
+$Version = "9"
 # ustawienia stanowiska pralni (pedal, drukarka etykiet) - przezywaja czyszczenie danych Chrome
 $PrefsFile = Join-Path $PSScriptRoot "ustawienia-pralni.json"
 Add-Type -AssemblyName System.Drawing
@@ -78,7 +78,7 @@ function Print-Labels($req) {
     $total = $noH + 1.2 + $ch + 0.5 + $ih
     $y = [Math]::Max(3.0, ($script:lh - $total) / 2.0)
     if ($qr.Count -gt 0) { $y = 3.0 }  # z kodem QR tresc od gory, kod w prawym dolnym rogu
-    # numer paczki w lewym gornym rogu, duza czcionka; trasa i data obok (do dolu wiersza)
+    # numer paczki w lewym gornym rogu, duza czcionka, zaraz za nim "-31/12 - 18:30"; trasa do prawej
     $no = if ($null -ne $L.no -and "$($L.no)" -ne "") { [string]$L.no } else { "" }
     $nx = $x; $rowH = $topH
     if ($no) {
@@ -92,9 +92,16 @@ function Print-Labels($req) {
     $ty = $y + $rowH - $topH
     $ds = [string]$L.date
     $dw = $g.MeasureString($ds, $fTop).Width
-    $lw = [Math]::Max(1.0, ($x + $cw - $dw - 1.0) - $nx)
-    $g.DrawString(([string]$L.line).ToUpper(), $fTop, $black, (New-Object System.Drawing.RectangleF($nx, $ty, $lw, $topH)))
-    $g.DrawString($ds, $fTop, $black, ($x + $cw - $dw), $ty)
+    $dx = if ($no) { $nx - 0.9 } else { $x - 0.6 }
+    $g.DrawString($ds, $fTop, $black, $dx, $ty)
+    $lx = $dx + $dw + 1.0
+    $lw = [Math]::Max(1.0, ($x + $cw) - $lx)
+    $sf = New-Object System.Drawing.StringFormat
+    $sf.Alignment = [System.Drawing.StringAlignment]::Far
+    $sf.Trimming = [System.Drawing.StringTrimming]::EllipsisCharacter
+    $sf.FormatFlags = [System.Drawing.StringFormatFlags]::NoWrap
+    $g.DrawString(([string]$L.line).ToUpper(), $fTop, $black, (New-Object System.Drawing.RectangleF($lx, $ty, $lw, $topH)), $sf)
+    $sf.Dispose()
     $y += $rowH + 0.2
     $pen = New-Object System.Drawing.Pen([System.Drawing.Color]::Black, 0.4)
     $g.DrawLine($pen, $x, $y, ($x + $cw), $y)
