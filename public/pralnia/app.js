@@ -1603,12 +1603,12 @@ function labelHtml({ no, line, client, items, date, qr }) {
     `<div class="lbClient" style="font-size:${fitPt(client, many ? 10 : col ? 12 : 15, Math.round((many ? 20 : col ? 17 : 14) * (qr ? 0.63 : 1)))}pt${col ? ";max-height:" + (many ? 5 : 7) + "mm" : ""}">${esc(client)}</div>` +
     `<div class="lbItems" style="font-size:${many ? 5.8 : col ? 7 : items.length > 60 ? 6.5 : 8}pt${col ? ";max-height:" + (many ? 15 : 13) + "mm" : ""}">${esc(items)}</div></div>`;
 }
-// nagłówek etykiety: duży numer w miesiącu, obok „-31/12 - 18:30” (dzień/miesiąc - godzina przyjęcia); pk = numer paczki w kodzie QR
+// nagłówek etykiety: duży numer w miesiącu, po dwóch spacjach „-31/12 - 18:30” (dzień/miesiąc - godzina przyjęcia); pk = numer paczki w kodzie QR
 function labelHead(e, when) {
   const d = new Date(when || e.at || e.date || Date.now());
   const dm = String(d.getDate()).padStart(2, "0") + "/" + String(d.getMonth() + 1).padStart(2, "0");
   const big = e.mno ?? e.no;
-  return { no: big ?? undefined, pk: e.no ?? undefined, date: (big != null ? "-" : "") + dm + " - " + d.toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" }) };
+  return { no: big ?? undefined, pk: e.no ?? undefined, date: (big != null ? "\u00a0\u00a0-" : "") + dm + " - " + d.toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" }) };
 }
 // Etykiety idą na drukarkę wybraną w Ustawieniach przez program pomocniczy na tym komputerze
 // (bez okna drukowania). Bez programu albo bez wybranej drukarki: zwykłe okno drukowania Chrome.
