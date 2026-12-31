@@ -1440,7 +1440,7 @@ function renderStock() {
     for (const [c, idx] of by) {
       const ln = lineOfClient(c), pk = packagesOf(c);
       h += `<tr><th colspan=4>${esc(c)}${ln ? ` <span class='small'>· trasa ${esc(ln)}</span>` : ""}${pk.length ? ` <span class='small'>· ${paczek(pk.length)}</span>` : ""}</th></tr>`;
-      for (const p of pk) h += `<tr><td class='n'><b>${pkNo(p.no)}</b></td><td>${esc(p.item)}</td><td class='n'>${fmtEntry(p)}</td><td class='small'>${esc(whenText(p.date))} · ${esc(p.worker)}</td></tr>`;
+      for (const p of pk) h += `<tr><td class='n'><b>${pkNo(p.no)}</b></td><td>${esc(p.item)}</td><td class='n'>${fmtEntry(p)}</td><td class='small'>${esc(whenText(p.date))} · ${esc(p.worker)}${local.isAdmin && p.no != null ? ` <button class='btn' data-mv='${p.no}'>Zmień klienta</button>` : ""}</td></tr>`;
       for (const i of idx) {
         const s = st.stock[i], neg = s.qty < 0 || s.kg < 0;
         h += `<tr class='stSum'><td class='small'>razem</td><td>${esc(s.item)}</td><td class='n${neg ? " bad" : ""}'><b>${fmtEntry(s)}</b></td><td class='n'>${local.canManage ? `<button class='btn' data-fix='${i}'>Popraw</button>` : ""}</td></tr>`;
@@ -1448,8 +1448,10 @@ function renderStock() {
     }
     $("#stList").innerHTML = h + "</table>";
     $("#stList").querySelectorAll("[data-fix]").forEach(b => b.onclick = () => fixStock(st.stock[+b.dataset.fix]));
+    $("#stList").querySelectorAll("[data-mv]").forEach(b => b.onclick = () => movePackage(st.packages.find(p => p.no === +b.dataset.mv)));
   }
-  $("#stRecent").innerHTML = st.recent.length ? "<table>" + st.recent.map((m, i) => `<tr><td class='small'>${esc(whenText(m.date))} · ${esc(m.worker)}${m.kind === "korekta" ? " · korekta" : m.no != null ? ` · <b>nr ${m.no}</b> <button class='btn' data-rl='${i}' title='Drukuj etykietę paczki nr ${m.no}'>🏷 Etykieta</button>` : ""}</td><td>${esc(m.client)}</td><td>${esc(m.item)}</td><td class='n' style='white-space:nowrap'>${esc(hasParts(m) ? labelItems(m).slice(m.item.length + 1) : fmtEntry(m)).replace(/\n/g, "<br>")}</td>${local.isAdmin ? `<td class='n'><button class='btn del' data-rx='${i}'>Usuń</button></td>` : ""}</tr>`).join("") + "</table>" : "<p class='small'>Brak.</p>";
+  $("#stRecent").innerHTML = st.recent.length ? "<table>" + st.recent.map((m, i) => `<tr><td class='small'>${esc(whenText(m.date))} · ${esc(m.worker)}${m.kind === "korekta" ? " · korekta" : m.no != null ? ` · <b>nr ${m.no}</b> <button class='btn' data-rl='${i}' title='Drukuj etykietę paczki nr ${m.no}'>🏷 Etykieta</button>` : ""}</td><td>${esc(m.client)}</td><td>${esc(m.item)}</td><td class='n' style='white-space:nowrap'>${esc(hasParts(m) ? labelItems(m).slice(m.item.length + 1) : fmtEntry(m)).replace(/\n/g, "<br>")}</td>${local.isAdmin ? `<td class='n' style='white-space:nowrap'>${m.no != null ? `<button class='btn' data-mv='${i}'>Zmień klienta</button> ` : ""}<button class='btn del' data-rx='${i}'>Usuń</button></td>` : ""}</tr>`).join("") + "</table>" : "<p class='small'>Brak.</p>";
+  $("#stRecent").querySelectorAll("[data-mv]").forEach(b => b.onclick = () => movePackage(st.recent[+b.dataset.mv]));
   $("#stRecent").querySelectorAll("[data-rx]").forEach(b => b.onclick = () => deleteStockEntry(st.recent[+b.dataset.rx]));
   $("#stRecent").querySelectorAll("[data-rl]").forEach(b => b.onclick = () => printPackageLabel(st.recent[+b.dataset.rl]));
 }
@@ -1460,6 +1462,21 @@ async function deleteStockEntry(m) {
   try { await api("magazyn?id=" + encodeURIComponent(m.id), { method: "DELETE", headers: { "X-Haslo-Usuniecia": pass.trim() } }); }
   catch (e) { bigAlert("Nie usunięto: " + e.message); }
   loadStock();
+}
+// pomyłka przy przyjęciu: administrator przenosi paczkę do innego klienta (numer zostaje)
+async function movePackage(m) {
+  if (!m || m.no == null) return;
+  const a = await ask(`Paczka nr ${m.no}: ${m.client} – ${m.item} ${fmtEntry(m)}\nDo którego klienta przenieść?`, "");
+  if (a === null || !a.trim()) return;
+  const cl = cat().clients;
+  const c = cl.find(x => norm(x.name) === norm(a.trim())) || findClient(a);
+  if (!c) { bigAlert(`Nie znam klienta „${a.trim()}”. Sprawdź nazwę w zakładce Klienci.`); return; }
+  if (c.name === m.client) { bigAlert(`Paczka nr ${m.no} już jest klienta ${c.name}.`); return; }
+  if (!await bigYes(`Przenieść paczkę nr ${m.no} z „${m.client}” do „${c.name}”?`)) return;
+  try { await api("magazyn", { method: "PUT", body: { no: m.no, client: c.name } }); }
+  catch (e) { bigAlert("Nie przeniesiono: " + e.message); return; }
+  await loadStock();
+  if (await bigYes(`✓ Paczka nr ${m.no} jest teraz klienta ${c.name}. Wydrukować nową etykietę?`)) printPackageLabel({ ...m, client: c.name });
 }
 // korekta: kierownik podaje, ile faktycznie jest
 async function fixStock(s) {
