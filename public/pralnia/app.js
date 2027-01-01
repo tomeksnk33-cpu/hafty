@@ -771,6 +771,7 @@ document.querySelectorAll("nav button[data-tab]").forEach(b => b.onclick = () =>
   document.querySelectorAll("section").forEach(s => s.classList.toggle("on", s.id === b.dataset.tab));
   if (b.dataset.tab === "klienci" || b.dataset.tab === "asort") loadCatalog();
   if (b.dataset.tab === "grafik") loadGrafik();
+  if (b.dataset.tab === "obecnosc") loadObec();
   if (b.dataset.tab === "cennik") loadCennik();
   if (b.dataset.tab === "magazyn" || b.dataset.tab === "trasa") { loadStock(); loadPickups(); }
 });
@@ -900,6 +901,8 @@ let firstShow = true;
 // fresh: uprawnienia właśnie przyszły z serwera (a nie z pamięci urządzenia)
 function showAdmin(fresh = false) {
   $("#navGrafik").style.display = local.canManage ? "" : "none";
+  // lista obecności: pracownicy pralni i kierownik (sam kierowca nie)
+  $("#navObec").style.display = local.canManage || local.canStock !== false ? "" : "none";
   document.querySelectorAll(".managerOnly").forEach(el => { el.style.display = local.canManage ? "" : "none"; });
   document.querySelectorAll(".adminOnly").forEach(el => { el.style.display = local.isAdmin ? "" : "none"; });
   document.querySelectorAll(".notAdmin").forEach(el => { el.style.display = local.isAdmin ? "none" : ""; });
@@ -2050,6 +2053,119 @@ $("#logout").onclick = async () => {
   if (local.pending.length && !await bigYes("Na tym urządzeniu czekają niewysłane wpisy. Zostaną tutaj i wyślą się po ponownym zalogowaniu. Wylogować?")) return;
   try { await fetch("/api/wyloguj", { method: "POST" }); } catch (e) {}
   location.href = "/login";
+};
+// ---------- lista obecności (dawna „Lista Obecności Brzozów”) ----------
+// Kafelki pracowników; dotknięcie otwiera okno z godziną rozpoczęcia i zakończenia pracy w wybranym dniu.
+const ob = { day: dk(new Date()), people: [], shifts: [], mYear: new Date().getFullYear(), mMonth: new Date().getMonth(), edit: null };
+const hm = d => { const x = new Date(d); return String(x.getHours()).padStart(2, "0") + ":" + String(x.getMinutes()).padStart(2, "0"); };
+const minsText = m => { const h = Math.floor(m / 60), r = Math.round(m % 60); return r ? `${h} h ${r} min` : `${h} h`; };
+const dayStart = key => { const [y, m, d] = key.split("-").map(Number); return new Date(y, m - 1, d); };
+async function loadObec() {
+  $("#oDay").value = ob.day;
+  const from = dayStart(ob.day), to = new Date(from.getFullYear(), from.getMonth(), from.getDate() + 1);
+  try { const d = await api(`obecnosc?od=${from.toISOString()}&do=${to.toISOString()}`); ob.people = d.people; ob.shifts = d.shifts; }
+  catch (e) { $("#oPeople").innerHTML = `<div class='empty'>Nie można pobrać listy: ${esc(e.message)}</div>`; return; }
+  renderObec();
+  if (local.canManage) { renderPersons(); loadObecMonth(); }
+}
+function renderObec() {
+  const box = $("#oPeople"); box.innerHTML = "";
+  const active = ob.people.filter(p => p.active);
+  if (!active.length) { box.innerHTML = "<div class='empty'>Na liście nie ma pracowników." + (local.canManage ? " Dodaj ich niżej." : " Kierownik dodaje ich w tej zakładce.") + "</div>"; return; }
+  for (const p of active) {
+    const sh = ob.shifts.find(x => x.personId === p.id);
+    const b = document.createElement("button");
+    b.className = "tile" + (sh ? " done" : "");
+    const t = sh ? (sh.endedAt ? `${hm(sh.startedAt)} – ${hm(sh.endedAt)}` : `od ${hm(sh.startedAt)}`) : "";
+    b.innerHTML = `<span>${esc(p.name)}</span>` + (sh ? `<span class='got'>🕘 ${t}${sh.endedAt ? " · " + minsText((new Date(sh.endedAt) - new Date(sh.startedAt)) / 60000) : ""}</span>` : "<span class='sub'>brak wpisu</span>");
+    b.onclick = () => openObec(p, sh);
+    box.append(b);
+  }
+}
+// okno godzin: minuty od północy wybranego dnia
+function openObec(p, sh) {
+  const base = dayStart(ob.day);
+  const min = d => Math.round((new Date(d) - base) / 60000);
+  ob.edit = { p, sh, s: sh ? min(sh.startedAt) : 7 * 60, e: sh ? (sh.endedAt ? min(sh.endedAt) : null) : 15 * 60 };
+  $("#oDlgName").textContent = p.name;
+  $("#oDlgDay").textContent = base.toLocaleDateString("pl-PL", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  $("#oDel").style.visibility = sh && local.canManage ? "" : "hidden";
+  $("#oDlgInfo").textContent = "";
+  renderObecDlg(); $("#oDlg").showModal();
+}
+const clock = m => String(Math.floor(m / 60) % 24).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
+function renderObecDlg() {
+  const e = ob.edit;
+  $("#oStart").textContent = clock(e.s);
+  $("#oNoEnd").checked = e.e === null;
+  $("#oEndRow").classList.toggle("off", e.e === null);
+  $("#oEnd").textContent = e.e === null ? "––:––" : clock(e.e) + (e.e >= 1440 ? " (+1 dzień)" : "");
+  $("#oDlgInfo").textContent = e.e !== null && e.e > e.s ? "Czas pracy: " + minsText(e.e - e.s) : e.e !== null ? "Zakończenie musi być po rozpoczęciu." : "";
+}
+$("#oDlg").querySelectorAll(".oRow button").forEach(b => b.onclick = () => {
+  const e = ob.edit, k = b.dataset.t === "s" ? "s" : "e";
+  if (b.dataset.now !== undefined) { const now = new Date(), m = Math.round((now - dayStart(ob.day)) / 60000); e[k] = Math.max(0, Math.min(k === "s" ? 1439 : 2880, m)); }
+  else e[k] = Math.max(0, Math.min(k === "s" ? 1439 : 2880, (e[k] ?? e.s + 480) + +b.dataset.d));
+  renderObecDlg();
+});
+$("#oNoEnd").onchange = ev => { ob.edit.e = ev.target.checked ? null : Math.min(2880, ob.edit.s + 480); renderObecDlg(); };
+$("#oCancel").onclick = () => $("#oDlg").close();
+$("#oSave").onclick = async () => {
+  const e = ob.edit, base = dayStart(ob.day).getTime();
+  if (e.e !== null && e.e <= e.s) { bigAlert("Zakończenie musi być po rozpoczęciu."); return; }
+  const body = { personId: e.p.id, startedAt: new Date(base + e.s * 60000).toISOString(), endedAt: e.e === null ? null : new Date(base + e.e * 60000).toISOString(), ...(e.sh ? { id: e.sh.id } : {}) };
+  try { await api("obecnosc", { method: "PUT", body }); } catch (err) { bigAlert("Nie zapisano: " + err.message); return; }
+  $("#oDlg").close(); log(`Obecność: ${e.p.name} ${clock(e.s)}${e.e === null ? "" : "–" + clock(e.e)}`, "ok"); loadObec();
+};
+$("#oDel").onclick = async () => {
+  const e = ob.edit; if (!e.sh) return;
+  $("#oDlg").close();
+  if (!await bigYes(`Usunąć godziny pracy: ${e.p.name}, ${dayStart(ob.day).toLocaleDateString("pl-PL")}?`)) return;
+  try { await api("obecnosc?id=" + encodeURIComponent(e.sh.id), { method: "DELETE" }); } catch (err) { bigAlert("Nie usunięto: " + err.message); }
+  loadObec();
+};
+const obShift = n => { const d = dayStart(ob.day); d.setDate(d.getDate() + n); ob.day = dk(d); loadObec(); };
+$("#oPrev").onclick = () => obShift(-1);
+$("#oNext").onclick = () => obShift(1);
+$("#oToday").onclick = () => { ob.day = dk(new Date()); loadObec(); };
+$("#oDay").onchange = e => { if (e.target.value) { ob.day = e.target.value; loadObec(); } };
+// podsumowanie miesiąca (kierownik): dni i godziny każdego pracownika
+async function loadObecMonth() {
+  const from = new Date(ob.mYear, ob.mMonth, 1), to = new Date(ob.mYear, ob.mMonth + 1, 1);
+  $("#oMonth").textContent = from.toLocaleDateString("pl-PL", { month: "long", year: "numeric" });
+  let d; try { d = await api(`obecnosc?od=${from.toISOString()}&do=${to.toISOString()}`); } catch (e) { $("#oSum").textContent = e.message; return; }
+  const rows = d.people.map(p => {
+    const sh = d.shifts.filter(s => s.personId === p.id);
+    const mins = sh.reduce((a, s) => a + (s.endedAt ? (new Date(s.endedAt) - new Date(s.startedAt)) / 60000 : 0), 0);
+    return { p, sh, mins };
+  }).filter(r => r.p.active || r.sh.length);
+  $("#oSum").innerHTML = rows.length ? "<table class='oSumT'><tr><th>Pracownik</th><th>Dni</th><th>Godziny</th><th>Dni pracy</th></tr>" + rows.map(r =>
+    `<tr><td><b>${esc(r.p.name)}</b></td><td>${r.sh.length}</td><td><b>${minsText(r.mins)}</b></td><td class='small'>${r.sh.map(s => `${new Date(s.startedAt).getDate()}.${String(new Date(s.startedAt).getMonth() + 1).padStart(2, "0")} ${hm(s.startedAt)}–${s.endedAt ? hm(s.endedAt) : "?"}`).join(", ")}</td></tr>`).join("") + "</table>" : "<p class='small'>Brak wpisów w tym miesiącu.</p>";
+}
+$("#oMPrev").onclick = () => { ob.mMonth--; if (ob.mMonth < 0) { ob.mMonth = 11; ob.mYear--; } loadObecMonth(); };
+$("#oMNext").onclick = () => { ob.mMonth++; if (ob.mMonth > 11) { ob.mMonth = 0; ob.mYear++; } loadObecMonth(); };
+function renderPersons() {
+  const ul = $("#oPersons"); ul.innerHTML = "";
+  for (const p of ob.people) {
+    const li = document.createElement("li");
+    li.innerHTML = `<span${p.active ? "" : " style='opacity:.5'"}><b>${esc(p.name)}</b>${p.active ? "" : " <span class='small'>· ukryty</span>"}</span><span class='row' style='justify-content:flex-end'><button class='btn' data-e>Zmień nazwę</button><button class='btn${p.active ? " del" : ""}' data-a>${p.active ? "Ukryj" : "Przywróć"}</button></span>`;
+    li.querySelector("[data-e]").onclick = async () => {
+      const name = await ask("Imię i nazwisko:", p.name); if (!name || !name.trim()) return;
+      try { await api("obecnosc/osoby", { method: "PUT", body: { id: p.id, name: name.trim() } }); } catch (e) { bigAlert("Nie zapisano: " + e.message); }
+      loadObec();
+    };
+    li.querySelector("[data-a]").onclick = async () => {
+      if (p.active && !await bigYes(`Ukryć ${p.name} na liście obecności? Zapisane godziny zostaną.`)) return;
+      try { await api("obecnosc/osoby", { method: "PUT", body: { id: p.id, active: !p.active } }); } catch (e) { bigAlert(e.message); }
+      loadObec();
+    };
+    ul.append(li);
+  }
+}
+$("#oAdd").onclick = async () => {
+  const name = $("#oNewName").value.trim(); if (!name) return;
+  try { await api("obecnosc/osoby", { method: "POST", body: { name } }); $("#oNewName").value = ""; } catch (e) { bigAlert("Nie dodano: " + e.message); }
+  loadObec();
 };
 // ⟳ Odśwież: przeładowanie strony (wpisy i trasa w toku są zapisane na urządzeniu)
 $("#reloadBtn").onclick = () => location.reload();

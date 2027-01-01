@@ -32,13 +32,6 @@ const apps = [
     markClass: "bg-[#15803d] text-white",
   },
   {
-    href: "/obecnosc",
-    title: "Lista Obecności Brzozów",
-    description: "Głosowe rozpoczęcie i zakończenie pracy, mail z godziną i grafik godzin.",
-    mark: "O",
-    markClass: "bg-[#b45309] text-white",
-  },
-  {
     href: "/pralnia-sanok",
     title: "Pralnia Sanok",
     description: "Aplikacja pralni w Sanoku.",
@@ -64,7 +57,6 @@ export default async function AppChooserPage() {
     "/pulpit": user.canUseEmbroidery,
     "/pralnia": user.canUseLaundry,
     "/rejestrator": user.canUseTimeclock,
-    "/obecnosc": user.canUseAttendance,
     "/pralnia-sanok": user.canUseLaundrySanok,
     "/street-autonomy": user.canUseStreetAutonomy,
   };
