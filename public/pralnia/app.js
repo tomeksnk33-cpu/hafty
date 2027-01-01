@@ -2056,7 +2056,7 @@ $("#logout").onclick = async () => {
 };
 // ---------- lista obecności (dawna „Lista Obecności Brzozów”) ----------
 // Kafelki pracowników; dotknięcie otwiera okno z godziną rozpoczęcia i zakończenia pracy w wybranym dniu.
-const ob = { day: dk(new Date()), people: [], shifts: [], mYear: new Date().getFullYear(), mMonth: new Date().getMonth(), edit: null };
+const ob = { day: dk(new Date()), people: [], shifts: [], rates: {}, mYear: new Date().getFullYear(), mMonth: new Date().getMonth(), edit: null };
 const hm = d => { const x = new Date(d); return String(x.getHours()).padStart(2, "0") + ":" + String(x.getMinutes()).padStart(2, "0"); };
 const minsText = m => { const h = Math.floor(m / 60), r = Math.round(m % 60); return r ? `${h} h ${r} min` : `${h} h`; };
 const dayStart = key => { const [y, m, d] = key.split("-").map(Number); return new Date(y, m - 1, d); };
@@ -2066,8 +2066,45 @@ async function loadObec() {
   try { const d = await api(`obecnosc?od=${from.toISOString()}&do=${to.toISOString()}`); ob.people = d.people; ob.shifts = d.shifts; }
   catch (e) { $("#oPeople").innerHTML = `<div class='empty'>Nie można pobrać listy: ${esc(e.message)}</div>`; return; }
   renderObec();
-  if (local.isAdmin) renderPersons();
+  if (local.isAdmin) { renderPersons(); loadObecDayCost(from, to); }
   if (local.canManage) loadObecMonth();
+}
+// ---------- koszt pracy i wartość prania (tylko administrator) ----------
+// koszt = godziny × koszt roboczogodziny pracownika; wartość = paczki wyprane tego dnia × cena z cennika klienta
+const plPaczki = n => n === 1 ? "paczka" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? "paczki" : "paczek";
+const zlOr = v => v.toLocaleString("pl-PL", { style: "currency", currency: "PLN" });
+const costNotes = d => [
+  d.noRate?.length ? `bez stawki: ${d.noRate.map(esc).join(", ")}` : "",
+  d.open ? `${d.open} ${d.open === 1 ? "osoba jeszcze pracuje" : "osoby jeszcze pracują"} (nie wliczono)` : "",
+  d.noPrice?.length ? `bez ceny w cenniku: ${d.noPrice.map(esc).join(", ")}` : "",
+].filter(Boolean);
+async function loadObecDayCost(from, to) {
+  const box = $("#oDayCost");
+  let d; try { d = await api(`obecnosc/koszty?od=${from.toISOString()}&do=${to.toISOString()}`); } catch (e) { box.innerHTML = `<p class='small warn'>${esc(e.message)}</p>`; return; }
+  ob.rates = d.rates || {}; renderPersons();
+  const x = d.days[0] || { hours: 0, cost: 0, value: 0, packages: 0 }, diff = r2(x.value - x.cost), notes = costNotes(x);
+  box.innerHTML = `<div class='oCostBox'><div><span class='small'>Przepracowane godziny</span><b>${minsText(x.hours * 60)}</b></div>` +
+    `<div><span class='small'>Koszt dnia pracy</span><b>${zlOr(x.cost)}</b></div>` +
+    `<div><span class='small'>Wartość prania (${x.packages} ${plPaczki(x.packages)})</span><b>${zlOr(x.value)}</b></div>` +
+    `<div><span class='small'>Wartość − koszt</span><b class='${diff >= 0 ? "oPlus" : "oMinus"}'>${diff >= 0 ? "+" : "−"}${zlOr(Math.abs(diff))}</b></div></div>` +
+    (notes.length ? `<p class='small warn' style='margin:6px 0 0'>* ${notes.join(" · ")}</p>` : "");
+}
+async function loadObecMonthCost(from, to) {
+  const box = $("#oCost");
+  let d; try { d = await api(`obecnosc/koszty?od=${from.toISOString()}&do=${to.toISOString()}`); } catch (e) { box.textContent = e.message; return; }
+  if (!d.days.length) { box.innerHTML = "<h3 style='margin:0 0 6px'>Koszt pracy i wartość prania</h3><p class='small'>Brak godzin pracy i prania w tym miesiącu.</p>"; return; }
+  const t = d.days.reduce((a, x) => ({ hours: a.hours + x.hours, cost: a.cost + x.cost, value: a.value + x.value, packages: a.packages + x.packages }), { hours: 0, cost: 0, value: 0, packages: 0 });
+  const sign = v => `<b class='${v >= 0 ? "oPlus" : "oMinus"}'>${v >= 0 ? "+" : "−"}${zlOr(Math.abs(v))}</b>`;
+  let miss = false;
+  const rows = d.days.map(x => {
+    const n = costNotes(x); if (n.length) miss = true;
+    const [y, m, dd] = x.day.split("-").map(Number), wd = new Date(y, m - 1, dd).toLocaleDateString("pl-PL", { weekday: "short" });
+    return `<tr${x.day === ob.day ? " class='sel'" : ""}><td>${dd}.${String(m).padStart(2, "0")} <span class='small'>${wd}</span></td><td class='n'>${minsText(x.hours * 60)}</td><td class='n'>${zlOr(x.cost)}</td><td class='n'>${x.packages}</td><td class='n'>${zlOr(x.value)}${n.length ? " <span class='warn' title='" + esc(n.join(" · ").replace(/<[^>]*>/g, "")) + "'>*</span>" : ""}</td><td class='n'>${sign(r2(x.value - x.cost))}</td></tr>`;
+  }).join("");
+  box.innerHTML = "<h3 style='margin:0 0 6px'>Koszt pracy i wartość prania</h3><table class='oSumT' style='width:100%'><tr><th>Dzień</th><th class='n'>Godziny</th><th class='n'>Koszt pracy</th><th class='n'>Paczki</th><th class='n'>Wartość prania</th><th class='n'>Wartość − koszt</th></tr>" + rows +
+    `<tr class='sum'><td>Razem</td><td class='n'>${minsText(t.hours * 60)}</td><td class='n'>${zlOr(r2(t.cost))}</td><td class='n'>${t.packages}</td><td class='n'>${zlOr(r2(t.value))}</td><td class='n'>${sign(r2(t.value - t.cost))}</td></tr></table>` +
+    (miss ? "<p class='small warn' style='margin:6px 0 0'>* Nie wszystko wliczono: brak stawki pracownika, brak ceny w cenniku albo ktoś jeszcze pracuje. Szczegóły widać po wybraniu dnia u góry.</p>" : "") +
+    "<p class='small' style='margin:6px 0 0'>Liczone według aktualnych stawek i cen. Wartość prania = paczki przyjęte na magazyn tego dnia × cena z cennika klienta.</p>";
 }
 function renderObec() {
   const box = $("#oPeople"); box.innerHTML = "";
@@ -2166,6 +2203,7 @@ async function loadObecMonth() {
     (rows.length ? "<table class='oSumT'><tr><th>Pracownik</th><th>Dni</th><th>Godziny</th><th>Nadmiar / brak</th><th></th></tr>" + rows.map((r, i) =>
     `<tr><td><b>${esc(r.p.name)}</b></td><td>${r.sh.length}</td><td><b>${minsText(r.mins)}</b></td><td style='white-space:nowrap'>${diff(r.mins)}</td><td><button class='btn' data-cal='${i}'>📅 Kalendarz</button></td></tr>`).join("") + "</table>" : "<p class='small'>Brak wpisów w tym miesiącu.</p>");
   $("#oSum").querySelectorAll("[data-cal]").forEach(b => b.onclick = () => showObecCal(rows[+b.dataset.cal], norm));
+  if (local.isAdmin) loadObecMonthCost(from, to);
 }
 // kalendarz pracownika: tabelka z każdym dniem miesiąca (weekendy i święta wyróżnione)
 function showObecCal(r, norm) {
@@ -2196,7 +2234,16 @@ function renderPersons() {
   const ul = $("#oPersons"); ul.innerHTML = "";
   for (const p of ob.people) {
     const li = document.createElement("li");
-    li.innerHTML = `<span${p.active ? "" : " style='opacity:.5'"}><b>${esc(p.name)}</b>${p.active ? "" : " <span class='small'>· ukryty</span>"}</span><span class='row' style='justify-content:flex-end'><button class='btn' data-e>Zmień nazwę</button><button class='btn${p.active ? " del" : ""}' data-a>${p.active ? "Ukryj" : "Przywróć"}</button></span>`;
+    const rate = ob.rates[p.id];
+    li.innerHTML = `<span${p.active ? "" : " style='opacity:.5'"}><b>${esc(p.name)}</b>${p.active ? "" : " <span class='small'>· ukryty</span>"}<br><span class='small'>Roboczogodzina: ${rate == null ? "<span class='warn'>nie wpisano</span>" : "<b>" + zlOr(rate) + "</b>"}</span></span><span class='row' style='justify-content:flex-end'><button class='btn' data-r>💰 Stawka</button><button class='btn' data-e>Zmień nazwę</button><button class='btn${p.active ? " del" : ""}' data-a>${p.active ? "Ukryj" : "Przywróć"}</button></span>`;
+    li.querySelector("[data-r]").onclick = async () => {
+      const v = await ask(`Koszt roboczogodziny – ${p.name} (zł za godzinę, puste = brak):`, rate == null ? "" : String(rate).replace(".", ","));
+      if (v === null) return;
+      const t = v.trim().replace(/\s|zł/g, "").replace(",", "."), n = t === "" ? null : Number(t);
+      if (n !== null && (!Number.isFinite(n) || n < 0)) { bigAlert("Podaj kwotę w złotych, np. 35,50."); return; }
+      try { await api("obecnosc/osoby", { method: "PUT", body: { id: p.id, hourlyRate: n } }); } catch (e) { bigAlert("Nie zapisano: " + e.message); }
+      loadObec();
+    };
     li.querySelector("[data-e]").onclick = async () => {
       const name = await ask("Imię i nazwisko:", p.name); if (!name || !name.trim()) return;
       try { await api("obecnosc/osoby", { method: "PUT", body: { id: p.id, name: name.trim() } }); } catch (e) { bigAlert("Nie zapisano: " + e.message); }

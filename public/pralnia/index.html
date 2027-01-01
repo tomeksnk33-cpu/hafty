@@ -238,6 +238,12 @@ dialog#oCalDlg::backdrop{background:rgba(0,0,0,.5)}
 .oCalT td,.oCalT th{padding:4px 8px;border-bottom:1px solid var(--line);text-align:left}
 .oCalT tr.free td{background:var(--bg);color:var(--muted)}
 .oCalT tr.sum td{font-weight:700;border-top:2px solid var(--line)}
+.oCostBox{display:flex;flex-wrap:wrap;gap:10px}
+.oCostBox>div{flex:1;min-width:150px;background:var(--bg);border-radius:12px;padding:10px 14px}
+.oCostBox b{display:block;font-size:clamp(20px,1.6vw,28px)}
+.oSumT td.n,.oSumT th.n{text-align:right;white-space:nowrap}
+.oSumT tr.sel td{background:var(--bg)}
+.oSumT tr.sum td{font-weight:700;border-top:2px solid var(--line)}
 .oSumT td,.oSumT th{padding:5px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
 .scanBtn{display:block;width:100%;font-size:clamp(18px,2vw,24px);padding:16px;margin:0 0 12px;border-radius:14px}
 dialog#scanDlg{border:0;border-radius:16px;background:#111;color:#fff;padding:12px;width:min(560px,calc(100vw - 16px));max-height:calc(100vh - 16px);overflow:auto}
@@ -498,6 +504,7 @@ dialog#scanDlg::backdrop{background:rgba(0,0,0,.7)}
     </div>
     <div class="tiles" id="oPeople" style="margin-top:12px"></div>
     <p class="small" style="margin:10px 0 0">Dotknij pracownika, żeby wpisać godzinę rozpoczęcia i zakończenia pracy w wybranym dniu.</p>
+    <div id="oDayCost" class="adminOnly" style="display:none;margin-top:12px"></div>
   </div>
   <div class="card managerOnly" style="display:none">
     <div class="calhead">
@@ -506,9 +513,11 @@ dialog#scanDlg::backdrop{background:rgba(0,0,0,.7)}
       <button class="btn" id="oMNext" aria-label="Następny miesiąc">›</button>
     </div>
     <div id="oSum" class="scroll"></div>
+    <div id="oCost" class="adminOnly scroll" style="display:none;margin-top:14px"></div>
   </div>
   <div class="card adminOnly" style="display:none">
     <h2>Pracownicy na liście obecności</h2>
+    <p class="small" style="margin:0 0 8px">Koszt roboczogodziny widzi tylko administrator.</p>
     <div class="row"><input id="oNewName" placeholder="Imię i nazwisko" style="flex:1"><button class="btn pri" id="oAdd">Dodaj</button></div>
     <ul class="list" id="oPersons"></ul>
   </div>

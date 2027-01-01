@@ -1,0 +1,1 @@
+ALTER TABLE "AttendancePerson" ADD COLUMN "hourlyRate" DOUBLE PRECISION;
