@@ -2066,12 +2066,13 @@ async function loadObec() {
   try { const d = await api(`obecnosc?od=${from.toISOString()}&do=${to.toISOString()}`); ob.people = d.people; ob.shifts = d.shifts; }
   catch (e) { $("#oPeople").innerHTML = `<div class='empty'>Nie można pobrać listy: ${esc(e.message)}</div>`; return; }
   renderObec();
-  if (local.canManage) { renderPersons(); loadObecMonth(); }
+  if (local.isAdmin) renderPersons();
+  if (local.canManage) loadObecMonth();
 }
 function renderObec() {
   const box = $("#oPeople"); box.innerHTML = "";
   const active = ob.people.filter(p => p.active);
-  if (!active.length) { box.innerHTML = "<div class='empty'>Na liście nie ma pracowników." + (local.canManage ? " Dodaj ich niżej." : " Kierownik dodaje ich w tej zakładce.") + "</div>"; return; }
+  if (!active.length) { box.innerHTML = "<div class='empty'>Na liście nie ma pracowników." + (local.isAdmin ? " Dodaj ich niżej." : " Dodaje ich administrator.") + "</div>"; return; }
   for (const p of active) {
     const sh = ob.shifts.find(x => x.personId === p.id);
     const b = document.createElement("button");
