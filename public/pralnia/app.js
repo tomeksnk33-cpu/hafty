@@ -2129,7 +2129,27 @@ $("#oPrev").onclick = () => obShift(-1);
 $("#oNext").onclick = () => obShift(1);
 $("#oToday").onclick = () => { ob.day = dk(new Date()); loadObec(); };
 $("#oDay").onchange = e => { if (e.target.value) { ob.day = e.target.value; loadObec(); } };
-// podsumowanie miesiąca (kierownik): dni i godziny każdego pracownika
+// wymiar czasu pracy w miesiącu (Kodeks pracy, art. 130, pełny etat 8 h): 8 h × dni pon.–pt.
+// minus 8 h za każde święto wypadające w inny dzień niż niedziela (święto w sobotę też obniża wymiar)
+function easterDate(y) {
+  const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const mo = Math.floor((h + l - 7 * m + 114) / 31), da = (h + l - 7 * m + 114) % 31 + 1;
+  return new Date(y, mo - 1, da);
+}
+function plHolidays(y) {
+  const e = easterDate(y), plus = n => new Date(y, e.getMonth(), e.getDate() + n);
+  const list = [[0, 1], [0, 6], [4, 1], [4, 3], [7, 15], [10, 1], [10, 11], [11, 25], [11, 26]].map(([m, d]) => new Date(y, m, d));
+  if (y >= 2025) list.push(new Date(y, 11, 24)); // Wigilia wolna od 2025 r.
+  return [...list, e, plus(1), plus(49), plus(60)]; // Wielkanoc, poniedziałek wielkanocny, Zielone Świątki, Boże Ciało
+}
+function monthNorm(y, m) {
+  let days = 0;
+  for (let d = new Date(y, m, 1); d.getMonth() === m; d.setDate(d.getDate() + 1)) if (d.getDay() >= 1 && d.getDay() <= 5) days++;
+  days -= plHolidays(y).filter(h => h.getMonth() === m && h.getDay() !== 0).length;
+  return { days, hours: days * 8 };
+}
+// podsumowanie miesiąca (kierownik): dni i godziny każdego pracownika, porównane z wymiarem czasu pracy
 async function loadObecMonth() {
   const from = new Date(ob.mYear, ob.mMonth, 1), to = new Date(ob.mYear, ob.mMonth + 1, 1);
   $("#oMonth").textContent = from.toLocaleDateString("pl-PL", { month: "long", year: "numeric" });
@@ -2139,8 +2159,11 @@ async function loadObecMonth() {
     const mins = sh.reduce((a, s) => a + (s.endedAt ? (new Date(s.endedAt) - new Date(s.startedAt)) / 60000 : 0), 0);
     return { p, sh, mins };
   }).filter(r => r.p.active || r.sh.length);
-  $("#oSum").innerHTML = rows.length ? "<table class='oSumT'><tr><th>Pracownik</th><th>Dni</th><th>Godziny</th><th>Dni pracy</th></tr>" + rows.map(r =>
-    `<tr><td><b>${esc(r.p.name)}</b></td><td>${r.sh.length}</td><td><b>${minsText(r.mins)}</b></td><td class='small'>${r.sh.map(s => `${new Date(s.startedAt).getDate()}.${String(new Date(s.startedAt).getMonth() + 1).padStart(2, "0")} ${hm(s.startedAt)}–${s.endedAt ? hm(s.endedAt) : "?"}`).join(", ")}</td></tr>`).join("") + "</table>" : "<p class='small'>Brak wpisów w tym miesiącu.</p>";
+  const norm = monthNorm(ob.mYear, ob.mMonth), now = new Date(), open = to > now;
+  const diff = mins => { const d = Math.round(mins - norm.hours * 60); return d >= 0 ? `<b class='oPlus'>+${minsText(d)}</b>` : `<b class='oMinus'>−${minsText(-d)}</b>`; };
+  $("#oSum").innerHTML = `<p style='margin:0 0 8px'>Wymiar czasu pracy: <b>${norm.hours} h</b> (${norm.days} dni roboczych po 8 h)${open ? " · <span class='small'>miesiąc jeszcze trwa</span>" : ""}</p>` +
+    (rows.length ? "<table class='oSumT'><tr><th>Pracownik</th><th>Dni</th><th>Godziny</th><th>Nadmiar / brak</th><th>Dni pracy</th></tr>" + rows.map(r =>
+    `<tr><td><b>${esc(r.p.name)}</b></td><td>${r.sh.length}</td><td><b>${minsText(r.mins)}</b></td><td style='white-space:nowrap'>${diff(r.mins)}</td><td class='small'>${r.sh.map(s => `${new Date(s.startedAt).getDate()}.${String(new Date(s.startedAt).getMonth() + 1).padStart(2, "0")} ${hm(s.startedAt)}–${s.endedAt ? hm(s.endedAt) : "?"}`).join(", ")}</td></tr>`).join("") + "</table>" : "<p class='small'>Brak wpisów w tym miesiącu.</p>");
 }
 $("#oMPrev").onclick = () => { ob.mMonth--; if (ob.mMonth < 0) { ob.mMonth = 11; ob.mYear--; } loadObecMonth(); };
 $("#oMNext").onclick = () => { ob.mMonth++; if (ob.mMonth > 11) { ob.mMonth = 0; ob.mYear++; } loadObecMonth(); };
