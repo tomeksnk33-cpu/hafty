@@ -25,12 +25,14 @@ export async function POST(request: Request) {
   return NextResponse.json(await prisma.attendancePerson.create({ data: { name: parsed.data.name } }), { status: 201 });
 }
 
-/** Zmiana imienia albo ukrycie pracownika (active: false) — godziny zostają. */
+/** Zmiana imienia, koszt roboczogodziny albo ukrycie pracownika (active: false) — godziny zostają. */
 export async function PUT(request: Request) {
   const { denied } = await laundryUser({ admin: true });
   if (denied) return denied;
 
-  const parsed = z.object({ id: z.string().min(1), name: name.optional(), active: z.boolean().optional() }).safeParse(await readJson(request));
+  const parsed = z.object({ id: z.string().min(1), name: name.optional(), active: z.boolean().optional(),
+    hourlyRate: z.number().min(0, "Kwota nie może być ujemna.").max(10000, "Za duża kwota.").transform((v) => Math.round(v * 100) / 100).nullable().optional(),
+  }).safeParse(await readJson(request));
   if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Nieprawidłowe dane." }, { status: 400 });
   const { id, ...data } = parsed.data;
   const found = await prisma.attendancePerson.findUnique({ where: { id }, select: { id: true } });

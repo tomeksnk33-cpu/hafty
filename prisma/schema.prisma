@@ -24,31 +24,31 @@ enum StreetRole {
 }
 
 model User {
-  id                    String   @id @default(cuid())
+  id                    String      @id @default(cuid())
   /// Zapisywany małymi literami, żeby "Anna" i "anna" były tym samym loginem.
-  login                 String   @unique
+  login                 String      @unique
   name                  String
   /// Format `scrypt:sól:hash`, ten sam co w scripts/haslo.mjs.
   passwordHash          String
-  role                  Role     @default(EMPLOYEE)
+  role                  Role        @default(EMPLOYEE)
   /// Pozwala dodawać i edytować hafty, klientów i nici bez uprawnień administratora.
-  canManageRealizations Boolean  @default(false)
+  canManageRealizations Boolean     @default(false)
   /// Dostęp do bazy haftów (realizacje, nici, dziennik). Administrator ma zawsze.
-  canUseEmbroidery      Boolean  @default(true)
+  canUseEmbroidery      Boolean     @default(true)
   /// Dostęp do trasy pralni (/pralnia). Administrator ma zawsze.
-  canUseLaundry         Boolean  @default(true)
+  canUseLaundry         Boolean     @default(true)
   /// Kierownik pralni: dodaje i zmienia klientów i asortyment pralni, widzi grafik, ale nie ceny.
-  isLaundryManager      Boolean  @default(false)
+  isLaundryManager      Boolean     @default(false)
   /// Kierowca pralni: wybiera trasę i rozwozi wyprane pranie z magazynu.
-  isLaundryDriver       Boolean  @default(false)
+  isLaundryDriver       Boolean     @default(false)
   /// Dostęp do rejestratora czasu pracy (/rejestrator). Administrator ma zawsze.
-  canUseTimeclock       Boolean  @default(true)
+  canUseTimeclock       Boolean     @default(true)
   /// Dostęp do listy obecności Brzozów (/obecnosc). Administrator ma zawsze.
-  canUseAttendance      Boolean  @default(false)
+  canUseAttendance      Boolean     @default(false)
   /// Dostęp do aplikacji „Pralnia Sanok”.
-  canUseLaundrySanok    Boolean  @default(false)
+  canUseLaundrySanok    Boolean     @default(false)
   /// Dostęp do aplikacji „STREET AUTONOMY” (/street-autonomy). Administrator ma zawsze.
-  canUseStreetAutonomy  Boolean  @default(false)
+  canUseStreetAutonomy  Boolean     @default(false)
   /// Konto tylko do STREET AUTONOMY: żadnej innej aplikacji, a w tej tyle, ile daje rola.
   /// NULL = zwykłe konto pracownika (z dostępem do STREET AUTONOMY może tam wszystko).
   streetRole            StreetRole?
@@ -56,9 +56,9 @@ model User {
   /// żeby nie ginęły, gdy przeglądarka czyści dane strony.
   laundryPrefs          Json?
   /// Konta się nie usuwa, tylko wyłącza — wpisy w dzienniku muszą zostać.
-  active                Boolean  @default(true)
-  createdAt             DateTime @default(now())
-  updatedAt             DateTime @updatedAt
+  active                Boolean     @default(true)
+  createdAt             DateTime    @default(now())
+  updatedAt             DateTime    @updatedAt
 
   /// Konto klienta haftów: widzi tylko swoje zlecenia i nie ma dostępu do żadnej aplikacji pracowników.
   clientId String? @unique
@@ -378,37 +378,37 @@ enum LaundryStockKind {
 /// Ruch na magazynie czystego prania. Stan klienta = suma ruchów
 /// (wyprane i korekty na plus, dostawy na minus — zapisane ze znakiem).
 model LaundryStockMove {
-  id         String           @id @default(cuid())
-  kind       LaundryStockKind
-  clientName String
-  itemName   String
-  unit       LaundryUnit      @default(SZT)
+  id            String           @id @default(cuid())
+  kind          LaundryStockKind
+  clientName    String
+  itemName      String
+  unit          LaundryUnit      @default(SZT)
   /// Sztuki albo (dla KG) kilogramy, ze znakiem.
-  quantity   Float
+  quantity      Float
   /// Waga ze znakiem, tylko dla SZT_KG.
-  weightKg   Float?
+  weightKg      Float?
   /// Podział na rozmiary u klientów z zaznaczoną opcją (ze znakiem, suma = quantity):
   /// pościel = poszwy duże, małe, prześcieradła małe, duże, frotte; prześcieradła = małe, duże, frotte;
   /// ręczniki = małe, duże, stopki.
-  part1      Int?             @map("coversBig")
-  part2      Int?             @map("coversSmall")
-  part3      Int?
-  part4      Int?
-  part5      Int?
+  part1         Int?             @map("coversBig")
+  part2         Int?             @map("coversSmall")
+  part3         Int?
+  part4         Int?
+  part5         Int?
   /// Numer paczki (tylko przyjęcie wypranego prania): drukowany na etykiecie i w raporcie.
-  packageNo  Int?             @unique
+  packageNo     Int?             @unique
   /// Numer paczki w miesiącu (od 1 w każdym miesiącu, czas polski) — na etykiecie „12-31/12”.
   /// Puste dla paczek sprzed numeracji miesięcznej (pokazują packageNo).
-  monthNo    Int?
-  workerName String
-  userId     String?
+  monthNo       Int?
+  workerName    String
+  userId        String?
   /// Partia przyjęcia nadana przez urządzenie (ponowne wysłanie nie dubluje).
-  batchId    String?
+  batchId       String?
   /// Trasa, która zabrała pranie; usunięcie trasy zwraca pranie na magazyn.
-  routeId    String?
+  routeId       String?
   /// Wydanie (DELIVERED) jednej paczki: numer zabranej paczki. Puste = stare wydanie całego stanu pozycji.
   fromPackageNo Int?
-  createdAt  DateTime         @default(now())
+  createdAt     DateTime         @default(now())
 
   route LaundryRoute? @relation(fields: [routeId], references: [id], onDelete: Cascade)
 
@@ -598,12 +598,14 @@ model RcpVersion {
 /// Osoba na liście obecności. Nie musi mieć konta: aplikację obsługuje jedno
 /// urządzenie w zakładzie, a pracownik przedstawia się głosem.
 model AttendancePerson {
-  id        String   @id @default(cuid())
-  name      String
+  id         String   @id @default(cuid())
+  name       String
   /// Inne formy imienia i nazwiska, które rozpoznawanie mowy może usłyszeć.
-  aliases   String[] @default([])
-  active    Boolean  @default(true)
-  createdAt DateTime @default(now())
+  aliases    String[] @default([])
+  active     Boolean  @default(true)
+  /// Koszt roboczogodziny w zł (widzi i wpisuje tylko administrator).
+  hourlyRate Float?
+  createdAt  DateTime @default(now())
 
   shifts AttendanceShift[]
 }
@@ -817,9 +819,9 @@ model SanokChemicalChange {
 
 /// Pralka.
 model SanokMachine {
-  id        String            @id @default(cuid())
-  name      String            @unique
-  active    Boolean           @default(true)
+  id        String             @id @default(cuid())
+  name      String             @unique
+  active    Boolean            @default(true)
   createdAt DateTime           @default(now())
   loads     SanokMachineLoad[]
 }
@@ -1004,13 +1006,13 @@ model StreetOrder {
 
 /// Ilość sztuk jednego modelu w jednym rozmiarze.
 model StreetOrderLine {
-  id             String @id @default(cuid())
+  id             String    @id @default(cuid())
   orderId        String
   /// Kolejność na liście.
   position       Int
   /// Który to model zlecenia (od 0) — ten sam model może wystąpić dwa razy.
   item           Int
-  collectionName String @default("")
+  collectionName String    @default("")
   modelName      String
   size           String
   quantity       Int
