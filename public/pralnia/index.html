@@ -488,6 +488,11 @@ dialog#scanDlg::backdrop{background:rgba(0,0,0,.7)}
     <div class="row" style="justify-content:space-between"><h2>Podsumowanie miesiąca wg asortymentu</h2><button class="btn" id="gCsv">Pobierz CSV</button></div>
     <div id="gAll" class="scroll"></div>
   </div>
+  <div class="card adminOnly" style="display:none">
+    <h2>Raport miesięczny dostaw dla klientów</h2>
+    <p class="small" style="margin:0 0 10px">Co zawieziono w wybranym miesiącu, każdy klient na osobnej stronie A4. Drukuje wybranego klienta albo, przy „Wszyscy klienci”, wszystkich z dostawami.</p>
+    <div class="row"><button class="btn pri" id="gRepSimple">🖨 Uproszczony (suma i cena)</button><button class="btn pri" id="gRepDetail">🖨 Szczegółowy (każdy dzień dostawy)</button></div>
+  </div>
 </section>
 
 <!-- LISTA OBECNOŚCI: pracownik pralni wpisuje godziny pracy (kafelki pracowników) -->

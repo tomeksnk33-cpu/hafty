@@ -1073,6 +1073,45 @@ function renderGAll() {
   }
   $("#gAll").innerHTML = itemTable(g.rows, "Asortyment / klient") + h + "</table>";
 }
+// raport miesięczny dostaw (administrator): jeden klient = jedna strona A4; szczegółowy = suma każdego dnia dostawy
+function printMonthReport(detail) {
+  const rows = g.client === "*" ? g.rows : g.rows.filter(r => r.client === g.client);
+  if (!rows.length) { bigAlert("W tym miesiącu nie ma dostaw" + (g.client === "*" ? "." : " do klienta " + g.client + ".")); return; }
+  const month = new Date(g.year, g.month, 1).toLocaleDateString("pl-PL", { month: "long", year: "numeric" });
+  const printed = new Date().toLocaleDateString("pl-PL");
+  const byClient = new Map();
+  for (const r of rows) { if (!byClient.has(r.client)) byClient.set(r.client, []); byClient.get(r.client).push(r); }
+  const qtyCells = i => { const q = i.unit === "kg" ? null : i.qty, k = i.unit === "kg" ? i.qty : i.unit === "szt_kg" ? i.kg : null; return `<td class='n'>${q != null ? fmtNum(q) : ""}</td><td class='n'>${k != null ? fmtNum(k) : ""}</td>`; };
+  const valCell = i => `<td class='n'>${i.miss ? "brak ceny" : zl(i.val || 0)}</td>`;
+  const byName = (a, b) => a.label.localeCompare(b.label, "pl");
+  let h = "";
+  for (const [client, list] of [...byClient].sort((a, b) => a[0].localeCompare(b[0], "pl"))) {
+    const sums = sumItems(list).sort(byName), total = valueSum(list);
+    const days = new Set(list.map(r => dk(r.date)));
+    h += `<div class="rpPage"><div class="rpHead"><h1>${esc(client)}</h1><div>${esc(month)}</div></div>`;
+    h += `<p class="rpMeta">Raport dostaw prania ${detail ? "szczegółowy" : "uproszczony"} · dni z dostawą: <b>${days.size}</b> · wydrukowano ${esc(printed)}</p>`;
+    if (detail) {
+      h += "<table class='rpT'><thead><tr><th>Dzień</th><th>Asortyment</th><th class='n'>Sztuki</th><th class='n'>Kg</th><th class='n'>Wartość</th></tr></thead><tbody>";
+      for (const day of [...days].sort()) {
+        const items = sumItems(list.filter(r => dk(r.date) === day)).sort(byName);
+        const label = new Date(day + "T12:00").toLocaleDateString("pl-PL", { weekday: "short", day: "numeric", month: "2-digit" });
+        items.forEach((i, n) => { h += `<tr${n === 0 ? " class='rpFirst'" : ""}><td>${n === 0 ? `<b>${esc(label)}</b>` : ""}</td><td>${esc(i.label)}</td>${qtyCells(i)}${valCell(i)}</tr>`; });
+      }
+      h += "</tbody></table><h2>Razem w miesiącu</h2>";
+    }
+    h += "<table class='rpT'><thead><tr><th>Asortyment</th><th class='n'>Sztuki</th><th class='n'>Kg</th><th class='n'>Cena</th><th class='n'>Wartość</th></tr></thead><tbody>";
+    for (const i of sums) {
+      const kg = billKgOf(i.label), p = priceOf(client, i.label)[kg ? "kg" : "szt"];
+      h += `<tr><td>${esc(i.label)}</td>${qtyCells(i)}<td class='n'>${p == null ? "—" : zl(p) + (kg ? " / kg" : " / szt.")}</td>${valCell(i)}</tr>`;
+    }
+    h += `</tbody><tfoot><tr><td colspan="4">Razem do zapłaty (netto)</td><td class='n'>${zl(total.val || 0)}</td></tr></tfoot></table>`;
+    if (total.miss) h += "<p class='rpMeta'>* Części asortymentu nie ma w cenniku, nie jest wliczona do sumy.</p>";
+    h += "</div>";
+  }
+  doPrint(h, "A4", "rp");
+}
+$("#gRepSimple").onclick = () => printMonthReport(false);
+$("#gRepDetail").onclick = () => printMonthReport(true);
 $("#gCsv").onclick = () => {
   const q = v => '"' + String(v).replace(/"/g, '""') + '"';
   const num = v => v === "" ? "" : String(v).replace(".", ",");
