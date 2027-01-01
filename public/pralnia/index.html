@@ -231,6 +231,13 @@ dialog#oDlg::backdrop{background:rgba(0,0,0,.5)}
 .oBtns{display:grid;grid-template-columns:1fr 1fr 2fr;gap:10px;margin-top:16px}
 .oBtns .pri{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
 .oBtns .del{color:var(--bad)}
+.oPlus{color:#15803d}.oMinus{color:var(--bad)}
+dialog#oCalDlg{border:0;border-radius:16px;background:var(--card);color:var(--ink);padding:16px 18px;width:min(620px,calc(100vw - 24px));max-height:calc(100vh - 40px);overflow:auto}
+dialog#oCalDlg::backdrop{background:rgba(0,0,0,.5)}
+.oCalT{width:100%;border-collapse:collapse;font-size:15px}
+.oCalT td,.oCalT th{padding:4px 8px;border-bottom:1px solid var(--line);text-align:left}
+.oCalT tr.free td{background:var(--bg);color:var(--muted)}
+.oCalT tr.sum td{font-weight:700;border-top:2px solid var(--line)}
 .oSumT td,.oSumT th{padding:5px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
 .scanBtn{display:block;width:100%;font-size:clamp(18px,2vw,24px);padding:16px;margin:0 0 12px;border-radius:14px}
 dialog#scanDlg{border:0;border-radius:16px;background:#111;color:#fff;padding:12px;width:min(560px,calc(100vw - 16px));max-height:calc(100vh - 16px);overflow:auto}
@@ -516,6 +523,11 @@ dialog#scanDlg::backdrop{background:rgba(0,0,0,.7)}
     <div class="oRow" id="oEndRow"><button data-t="e" data-d="-60">−1 h</button><button data-t="e" data-d="-15">−15 min</button><b id="oEnd"></b><button data-t="e" data-d="15">+15 min</button><button data-t="e" data-d="60">+1 h</button><button data-t="e" data-now>Teraz</button></div></div>
   <p id="oDlgInfo" class="small" style="margin:8px 0 0;min-height:1.4em"></p>
   <div class="oBtns"><button type="button" id="oDel" class="del">Usuń</button><button type="button" id="oCancel">Anuluj</button><button type="button" id="oSave" class="pri">Zapisz</button></div>
+</dialog>
+
+<dialog id="oCalDlg">
+  <div class="row" style="justify-content:space-between;margin-bottom:8px"><h2 id="oCalTitle" style="margin:0"></h2><button class="btn" id="oCalClose">Zamknij</button></div>
+  <div id="oCalBody"></div>
 </dialog>
 
 <dialog id="bigDlg" aria-labelledby="bigText">
