@@ -4,7 +4,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { laundryUser } from "@/lib/pralnia/access";
 
-// Pracownicy na liście obecności pralni. Dodaje i zmienia kierownik pralni albo administrator.
+// Pracownicy na liście obecności pralni. Dodaje i zmienia tylko administrator.
 
 async function readJson(request: Request) {
   try {
@@ -17,7 +17,7 @@ async function readJson(request: Request) {
 const name = z.string().trim().min(1, "Podaj imię i nazwisko.").max(100);
 
 export async function POST(request: Request) {
-  const { denied } = await laundryUser({ manager: true });
+  const { denied } = await laundryUser({ admin: true });
   if (denied) return denied;
 
   const parsed = z.object({ name }).safeParse(await readJson(request));
@@ -27,7 +27,7 @@ export async function POST(request: Request) {
 
 /** Zmiana imienia albo ukrycie pracownika (active: false) — godziny zostają. */
 export async function PUT(request: Request) {
-  const { denied } = await laundryUser({ manager: true });
+  const { denied } = await laundryUser({ admin: true });
   if (denied) return denied;
 
   const parsed = z.object({ id: z.string().min(1), name: name.optional(), active: z.boolean().optional() }).safeParse(await readJson(request));
