@@ -2162,9 +2162,33 @@ async function loadObecMonth() {
   const norm = monthNorm(ob.mYear, ob.mMonth), now = new Date(), open = to > now;
   const diff = mins => { const d = Math.round(mins - norm.hours * 60); return d >= 0 ? `<b class='oPlus'>+${minsText(d)}</b>` : `<b class='oMinus'>−${minsText(-d)}</b>`; };
   $("#oSum").innerHTML = `<p style='margin:0 0 8px'>Wymiar czasu pracy: <b>${norm.hours} h</b> (${norm.days} dni roboczych po 8 h)${open ? " · <span class='small'>miesiąc jeszcze trwa</span>" : ""}</p>` +
-    (rows.length ? "<table class='oSumT'><tr><th>Pracownik</th><th>Dni</th><th>Godziny</th><th>Nadmiar / brak</th><th>Dni pracy</th></tr>" + rows.map(r =>
-    `<tr><td><b>${esc(r.p.name)}</b></td><td>${r.sh.length}</td><td><b>${minsText(r.mins)}</b></td><td style='white-space:nowrap'>${diff(r.mins)}</td><td class='small'>${r.sh.map(s => `${new Date(s.startedAt).getDate()}.${String(new Date(s.startedAt).getMonth() + 1).padStart(2, "0")} ${hm(s.startedAt)}–${s.endedAt ? hm(s.endedAt) : "?"}`).join(", ")}</td></tr>`).join("") + "</table>" : "<p class='small'>Brak wpisów w tym miesiącu.</p>");
+    (rows.length ? "<table class='oSumT'><tr><th>Pracownik</th><th>Dni</th><th>Godziny</th><th>Nadmiar / brak</th><th></th></tr>" + rows.map((r, i) =>
+    `<tr><td><b>${esc(r.p.name)}</b></td><td>${r.sh.length}</td><td><b>${minsText(r.mins)}</b></td><td style='white-space:nowrap'>${diff(r.mins)}</td><td><button class='btn' data-cal='${i}'>📅 Kalendarz</button></td></tr>`).join("") + "</table>" : "<p class='small'>Brak wpisów w tym miesiącu.</p>");
+  $("#oSum").querySelectorAll("[data-cal]").forEach(b => b.onclick = () => showObecCal(rows[+b.dataset.cal], norm));
 }
+// kalendarz pracownika: tabelka z każdym dniem miesiąca (weekendy i święta wyróżnione)
+function showObecCal(r, norm) {
+  const y = ob.mYear, m = ob.mMonth, hol = new Set(plHolidays(y).map(dk));
+  let h = `<table class='oCalT'><tr><th>Dzień</th><th>Od</th><th>Do</th><th>Godziny</th></tr>`;
+  for (let d = new Date(y, m, 1); d.getMonth() === m; d.setDate(d.getDate() + 1)) {
+    const key = dk(d), free = d.getDay() === 0 || d.getDay() === 6 || hol.has(key);
+    const list = r.sh.filter(s => dk(new Date(s.startedAt)) === key);
+    const wd = d.toLocaleDateString("pl-PL", { weekday: "short" });
+    const cls = free ? " class='free'" : "";
+    if (!list.length) { h += `<tr${cls}><td>${d.getDate()} <span class='small'>${wd}${hol.has(key) ? " · święto" : ""}</span></td><td>–</td><td>–</td><td></td></tr>`; continue; }
+    for (const s of list) {
+      const mins = s.endedAt ? (new Date(s.endedAt) - new Date(s.startedAt)) / 60000 : 0;
+      h += `<tr${cls}><td>${d.getDate()} <span class='small'>${wd}${hol.has(key) ? " · święto" : ""}</span></td><td><b>${hm(s.startedAt)}</b></td><td><b>${s.endedAt ? hm(s.endedAt) : "?"}</b></td><td>${s.endedAt ? minsText(mins) : "w trakcie"}</td></tr>`;
+    }
+  }
+  const d = Math.round(r.mins - norm.hours * 60);
+  h += `<tr class='sum'><td colspan=3>Razem (${r.sh.length} dni)</td><td><b>${minsText(r.mins)}</b></td></tr>`;
+  h += `<tr class='sum'><td colspan=3>Wymiar ${norm.hours} h · nadmiar / brak</td><td>${d >= 0 ? `<b class='oPlus'>+${minsText(d)}</b>` : `<b class='oMinus'>−${minsText(-d)}</b>`}</td></tr></table>`;
+  $("#oCalTitle").textContent = r.p.name + " – " + new Date(y, m, 1).toLocaleDateString("pl-PL", { month: "long", year: "numeric" });
+  $("#oCalBody").innerHTML = h;
+  $("#oCalDlg").showModal();
+}
+$("#oCalClose").onclick = () => $("#oCalDlg").close();
 $("#oMPrev").onclick = () => { ob.mMonth--; if (ob.mMonth < 0) { ob.mMonth = 11; ob.mYear--; } loadObecMonth(); };
 $("#oMNext").onclick = () => { ob.mMonth++; if (ob.mMonth > 11) { ob.mMonth = 0; ob.mYear++; } loadObecMonth(); };
 function renderPersons() {
