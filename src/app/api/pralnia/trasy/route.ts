@@ -40,6 +40,8 @@ const routeSchema = z.object({
         big: z.number().int().nonnegative().max(100_000).optional(),
         /** Numer zabranej paczki (kierowca zaznacza paczki klienta). */
         pkg: z.number().int().positive().optional(),
+        /** Metry kwadratowe (asortyment rozliczany w m²); przy paczce serwer bierze je z przyjęcia. */
+        m2: z.number().finite().nonnegative().max(1_000_000).optional(),
         small: z.number().int().nonnegative().max(100_000).optional(),
       }),
     )
@@ -145,8 +147,23 @@ export async function POST(request: Request) {
         weightKg: unit === LaundryUnit.SZT_KG ? Math.round((line.kg ?? 0) * 100) / 100 : null,
         covers: unit === LaundryUnit.SZT_KG ? partsIn(line) : null,
         packageNo: line.pkg ?? null,
+        areaM2: line.m2 ? Math.round(line.m2 * 100) / 100 : null,
       };
     });
+
+    // m² zabranych paczek z ich przyjęcia na magazyn (firanki, zasłony)
+    const withPkg = entries.flatMap((e) => (e.packageNo === null ? [] : [e.packageNo]));
+    if (withPkg.length) {
+      const areas = new Map(
+        (
+          await prisma.laundryStockMove.findMany({
+            where: { kind: LaundryStockKind.WASHED, packageNo: { in: withPkg }, areaM2: { not: null } },
+            select: { packageNo: true, areaM2: true },
+          })
+        ).map((m) => [m.packageNo!, m.areaM2!]),
+      );
+      for (const e of entries) if (e.packageNo !== null) e.areaM2 = areas.get(e.packageNo) ?? null;
+    }
 
     // paczka zabrana już inną trasą (np. drugi kierowca) — nie wydajemy jej drugi raz
     const pkgs = entries.flatMap((e) => (e.packageNo === null ? [] : [e.packageNo]));
@@ -181,6 +198,7 @@ export async function POST(request: Request) {
               unit: e.unit,
               quantity: -e.quantity,
               weightKg: e.weightKg === null ? null : -e.weightKg,
+              areaM2: e.areaM2 === null ? null : -e.areaM2,
               ...partsCols(e.covers, -1),
               fromPackageNo: e.packageNo,
               workerName: user.name,

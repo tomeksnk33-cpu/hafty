@@ -317,6 +317,8 @@ model LaundryCatalogEntry {
   /// Tylko dla asortymentu: w rozliczeniu miesięcznym liczony w kg (false = w sztukach).
   /// Wpisuje się zawsze i sztuki, i kilogramy.
   billKg           Boolean            @default(false)
+  /// Tylko dla asortymentu: rozliczany w m² (np. firanki, zasłony) — przy przyjęciu długość i szerokość w cm.
+  billM2           Boolean            @default(false)
   /// Tylko dla klienta: miejsce dostawy z GPS telefonu (stopnie WGS84),
   /// do późniejszego planowania trasy kierowcy.
   latitude         Float?
@@ -395,6 +397,10 @@ model LaundryStockMove {
   part3         Int?
   part4         Int?
   part5         Int?
+  /// Asortyment rozliczany w m²: wymiary jednej sztuki w cm i razem m² (sztuki × dł. × szer., ze znakiem).
+  lengthCm      Float?
+  widthCm       Float?
+  areaM2        Float?
   /// Numer paczki (tylko przyjęcie wypranego prania): drukowany na etykiecie i w raporcie.
   packageNo     Int?             @unique
   /// Numer paczki w miesiącu (od 1 w każdym miesiącu, czas polski) — na etykiecie „12-31/12”.
@@ -427,6 +433,8 @@ model LaundryPrice {
   perPiece  Float?
   /// zł za kilogram
   perKg     Float?
+  /// zł za metr kwadratowy (asortyment rozliczany w m²)
+  perM2     Float?
   updatedAt DateTime @updatedAt
 
   client LaundryCatalogEntry @relation("CenaKlienta", fields: [clientId], references: [id], onDelete: Cascade)
@@ -501,6 +509,8 @@ model LaundryRouteEntry {
   unit       LaundryUnit @default(SZT)
   /// Numer zawiezionej paczki (kierowca zaznacza paczki); puste = bez numeru.
   packageNo  Int?
+  /// Metry kwadratowe (asortyment rozliczany w m²).
+  areaM2     Float?
 
   route LaundryRoute @relation(fields: [routeId], references: [id], onDelete: Cascade)
 

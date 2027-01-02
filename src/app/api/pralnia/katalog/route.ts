@@ -30,6 +30,8 @@ const entrySchema = z.object({
     ),
   /** Tylko asortyment: w rozliczeniu miesięcznym liczony w kg (inaczej w sztukach). */
   billKg: z.boolean().optional(),
+  /** Tylko asortyment: rozliczany w m² (przy przyjęciu długość i szerokość w cm). */
+  billM2: z.boolean().optional(),
   /** Tylko klient: numery telefonów, z których może przyjść SMS o odbiór prania. */
   phones: z
     .array(z.string())
@@ -84,6 +86,7 @@ export async function GET() {
       aliases: true,
       unit: true,
       billKg: true,
+      billM2: true,
       latitude: true,
       longitude: true,
       locationAccuracy: true,
@@ -122,12 +125,13 @@ export async function GET() {
         visits: usage.visits(name),
         items: usage.clientItems({ id, name }, items),
       })),
-    items: items.map(({ id, name, aliases, unit, billKg }) => ({
+    items: items.map(({ id, name, aliases, unit, billKg, billM2 }) => ({
       id,
       name,
       aliases,
       unit: unitOut(unit),
-      billKg,
+      billKg: billKg && !billM2,
+      billM2,
       uses: usage.itemTotal(name),
     })),
   });
@@ -143,7 +147,7 @@ export async function POST(request: Request) {
   const parsed = createSchema.safeParse(await readJson(request));
   if (!parsed.success) return invalid(parsed.error);
 
-  const { kind, name, aliases, billKg, phones, email, lineId, splitCovers } = parsed.data;
+  const { kind, name, aliases, billKg, billM2, phones, email, lineId, splitCovers } = parsed.data;
   // przypisanie klienta do trasy kierowcy zmienia trasę — tylko administrator
   if (kind === "clients" && lineId && !user.isAdmin) return adminOnly("Przypisać klienta do trasy");
   const entry = await prisma.laundryCatalogEntry.create({
@@ -153,13 +157,14 @@ export async function POST(request: Request) {
       aliases: aliases ?? [],
       // asortyment wpisuje się zawsze w sztukach i kilogramach
       unit: kind === "items" ? LaundryUnit.SZT_KG : LaundryUnit.SZT,
-      billKg: kind === "items" ? billKg ?? false : false,
+      billKg: kind === "items" && !billM2 ? billKg ?? false : false,
+      billM2: kind === "items" ? billM2 ?? false : false,
       phones: kind === "clients" ? phones ?? [] : [],
       email: kind === "clients" ? email ?? null : null,
       lineId: kind === "clients" ? lineId ?? null : null,
       splitCovers: kind === "clients" ? splitCovers ?? false : false,
     },
-    select: { id: true, name: true, aliases: true, unit: true, billKg: true },
+    select: { id: true, name: true, aliases: true, unit: true, billKg: true, billM2: true },
   });
 
   return NextResponse.json({ ...entry, unit: unitOut(entry.unit) }, { status: 201 });
@@ -172,7 +177,7 @@ export async function PUT(request: Request) {
   const parsed = updateSchema.safeParse(await readJson(request));
   if (!parsed.success) return invalid(parsed.error);
 
-  const { id, name, aliases, billKg, phones, email, lineId, splitCovers } = parsed.data;
+  const { id, name, aliases, billKg, billM2, phones, email, lineId, splitCovers } = parsed.data;
   const before = await prisma.laundryCatalogEntry.findUnique({
     where: { id },
     select: { kind: true, name: true, lineId: true },
@@ -191,6 +196,7 @@ export async function PUT(request: Request) {
         name,
         ...(aliases ? { aliases } : {}),
         ...(billKg !== undefined && before.kind === LaundryCatalogKind.ITEM ? { billKg } : {}),
+        ...(billM2 !== undefined && before.kind === LaundryCatalogKind.ITEM ? { billM2, ...(billM2 ? { billKg: false } : {}) } : {}),
         ...(phones ? { phones } : {}),
         ...(email !== undefined && before.kind === LaundryCatalogKind.CLIENT ? { email } : {}),
         ...(lineId !== undefined && before.kind === LaundryCatalogKind.CLIENT ? { lineId } : {}),

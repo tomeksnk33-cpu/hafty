@@ -4,7 +4,7 @@ import { z } from "zod";
 import { LaundryStockKind, LaundryUnit } from "@/generated/prisma/enums";
 import { prisma } from "@/lib/db";
 import { DELETE_PASSWORD, laundryUser } from "@/lib/pralnia/access";
-import { currentStock, packageName, partsCols, partsIn, partsOut, stockPackages, unitIn, unitOut } from "@/lib/pralnia/stock";
+import { currentStock, packageName, partsCols, partsIn, partsOut, sizeOut, stockPackages, unitIn, unitOut } from "@/lib/pralnia/stock";
 
 export const dynamic = "force-dynamic";
 
@@ -24,6 +24,9 @@ const lineSchema = z.object({
   parts: z.array(z.number().int().nonnegative().max(100_000)).min(2).max(5).optional(),
   big: z.number().int().nonnegative().max(100_000).optional(),
   small: z.number().int().nonnegative().max(100_000).optional(),
+  /** Asortyment rozliczany w m²: długość i szerokość jednej sztuki w cm. */
+  len: z.number().finite().positive().max(100_000).optional(),
+  wid: z.number().finite().positive().max(100_000).optional(),
 });
 
 const batchSchema = z.object({
@@ -69,6 +72,9 @@ export async function GET() {
         unit: true,
         quantity: true,
         weightKg: true,
+        lengthCm: true,
+        widthCm: true,
+        areaM2: true,
         part1: true,
         part2: true,
         part3: true,
@@ -97,6 +103,7 @@ export async function GET() {
       qty: m.quantity,
       kg: m.weightKg ?? 0,
       ...partsOut(m),
+      ...sizeOut(m),
       worker: m.workerName,
       date: m.createdAt,
     })),
@@ -128,9 +135,12 @@ export async function POST(request: Request) {
   // jednostka z asortymentu na serwerze, gdy pozycja nadal istnieje
   const items = await prisma.laundryCatalogEntry.findMany({
     where: { kind: "ITEM" },
-    select: { name: true, unit: true },
+    select: { name: true, unit: true, billM2: true },
   });
   const units = new Map(items.map((i) => [i.name.toLowerCase(), i.unit]));
+  const m2Items = new Set(items.filter((i) => i.billM2).map((i) => i.name.toLowerCase()));
+  const noSize = entries.find((e) => m2Items.has(e.item.toLowerCase()) && (!e.len || !e.wid));
+  if (noSize) return NextResponse.json({ error: `${noSize.item}: podaj długość i szerokość w cm.` }, { status: 400 });
 
   // kolejne numery paczek (jedna paczka = jeden wpis), w kolejności wpisów
   const numbers = (
@@ -162,6 +172,8 @@ export async function POST(request: Request) {
     return entries.map((e, i) => {
       let unit = units.get(e.item.toLowerCase()) ?? unitIn(e.unit);
       if (unit === LaundryUnit.SZT_KG && e.kg === undefined) unit = unitIn(e.unit === "szt_kg" ? "szt" : e.unit);
+      // m² = sztuki × długość × szerokość (cm)
+      const sized = e.len && e.wid && unit !== LaundryUnit.KG ? { len: Math.round(e.len), wid: Math.round(e.wid) } : null;
       return {
         kind: LaundryStockKind.WASHED,
         clientName: e.client,
@@ -170,6 +182,9 @@ export async function POST(request: Request) {
         quantity: unit === LaundryUnit.KG ? r2(e.qty) : Math.round(e.qty),
         weightKg: unit === LaundryUnit.SZT_KG ? r2(e.kg ?? 0) : null,
         ...partsCols(unit === LaundryUnit.SZT_KG ? partsIn(e) : null),
+        lengthCm: sized?.len ?? null,
+        widthCm: sized?.wid ?? null,
+        areaM2: sized ? r2((Math.round(e.qty) * sized.len * sized.wid) / 10000) : null,
         packageNo: numbers[i],
         monthNo: monthNos[i],
         createdAt: at,

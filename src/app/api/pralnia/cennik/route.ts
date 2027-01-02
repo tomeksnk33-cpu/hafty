@@ -20,6 +20,7 @@ export async function GET() {
       itemId: true,
       perPiece: true,
       perKg: true,
+      perM2: true,
       client: { select: { name: true } },
       item: { select: { name: true } },
     },
@@ -33,6 +34,7 @@ export async function GET() {
       item: r.item.name,
       szt: r.perPiece,
       kg: r.perKg,
+      m2: r.perM2,
     })),
   );
 }
@@ -50,6 +52,7 @@ const putSchema = z.object({
   itemId: z.string().min(1),
   szt: price,
   kg: price,
+  m2: price,
 });
 
 export async function PUT(request: Request) {
@@ -64,7 +67,7 @@ export async function PUT(request: Request) {
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Nieprawidłowe dane." }, { status: 400 });
   }
-  const { clientId, itemId, szt, kg } = parsed.data;
+  const { clientId, itemId, szt, kg, m2 } = parsed.data;
 
   const found = await prisma.laundryCatalogEntry.findMany({
     where: { id: { in: [clientId, itemId] } },
@@ -75,16 +78,16 @@ export async function PUT(request: Request) {
     return NextResponse.json({ error: "Ktoś usunął tego klienta albo asortyment. Odśwież listę." }, { status: 404 });
   }
 
-  // Brak obu cen = usunięcie pozycji z cennika.
-  if (szt === null && kg === null) {
+  // Brak wszystkich cen = usunięcie pozycji z cennika.
+  if (szt === null && kg === null && m2 === null) {
     await prisma.laundryPrice.deleteMany({ where: { clientId, itemId } });
   } else {
     await prisma.laundryPrice.upsert({
       where: { clientId_itemId: { clientId, itemId } },
-      create: { clientId, itemId, perPiece: szt, perKg: kg },
-      update: { perPiece: szt, perKg: kg },
+      create: { clientId, itemId, perPiece: szt, perKg: kg, perM2: m2 },
+      update: { perPiece: szt, perKg: kg, perM2: m2 },
     });
   }
 
-  return NextResponse.json({ clientId, itemId, szt, kg });
+  return NextResponse.json({ clientId, itemId, szt, kg, m2 });
 }
