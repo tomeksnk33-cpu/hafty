@@ -30,7 +30,7 @@ export async function packageNames(nos: number[]) {
   return new Map(rows.map((r) => [r.packageNo!, packageName(r.packageNo, r.monthNo, r.createdAt)!]));
 }
 
-export type StockRow = { client: string; item: string; unit: "szt" | "kg" | "szt_kg"; qty: number; kg: number; parts?: number[] };
+export type StockRow = { client: string; item: string; unit: "szt" | "kg" | "szt_kg"; qty: number; kg: number; parts?: number[]; m2?: number };
 
 type PartCols = { part1: number | null; part2: number | null; part3: number | null; part4: number | null; part5: number | null };
 const PART_KEYS = ["part1", "part2", "part3", "part4", "part5"] as const;
@@ -54,12 +54,16 @@ export function partsOut(m: PartCols): { parts?: number[] } {
   return n >= 2 ? { parts: vals.slice(0, n).map((v) => v ?? 0) } : {};
 }
 
+/** Wymiary i m² (asortyment rozliczany w m²), tylko gdy zapisane. */
+export const sizeOut = (m: { lengthCm: number | null; widthCm: number | null; areaM2: number | null }) =>
+  m.areaM2 !== null ? { len: m.lengthCm ?? undefined, wid: m.widthCm ?? undefined, m2: m.areaM2 } : {};
+
 /** Stan magazynu czystego prania: klient + asortyment + jednostka, bez zerowych pozycji. */
 export async function currentStock(where: { clientName?: string; itemName?: string; unit?: LaundryUnit } = {}) {
   const groups = await prisma.laundryStockMove.groupBy({
     by: ["clientName", "itemName", "unit"],
     where,
-    _sum: { quantity: true, weightKg: true, part1: true, part2: true, part3: true, part4: true, part5: true },
+    _sum: { quantity: true, weightKg: true, areaM2: true, part1: true, part2: true, part3: true, part4: true, part5: true },
   });
 
   return groups
@@ -70,6 +74,7 @@ export async function currentStock(where: { clientName?: string; itemName?: stri
         unit: unitOut(g.unit),
         qty: r2(g._sum.quantity ?? 0),
         kg: r2(g._sum.weightKg ?? 0),
+        ...(g._sum.areaM2 ? { m2: r2(g._sum.areaM2) } : {}),
         // podział na rozmiary (pościel, prześcieradła, ręczniki)
         ...(PART_KEYS.some((k) => g._sum[k]) ? partsOut(g._sum) : {}),
       }),
@@ -86,6 +91,9 @@ export type StockPackage = {
   qty: number;
   kg: number;
   parts?: number[];
+  len?: number;
+  wid?: number;
+  m2?: number;
   worker: string;
   date: Date;
 };
@@ -127,6 +135,9 @@ export async function stockPackages(stock?: StockRow[]): Promise<StockPackage[]>
       unit: true,
       quantity: true,
       weightKg: true,
+      lengthCm: true,
+      widthCm: true,
+      areaM2: true,
       part1: true,
       part2: true,
       part3: true,
@@ -153,6 +164,7 @@ export async function stockPackages(stock?: StockRow[]): Promise<StockPackage[]>
       qty: m.quantity,
       kg: m.weightKg ?? 0,
       ...partsOut(m),
+      ...sizeOut(m),
       worker: m.workerName,
       date: m.createdAt,
     }));

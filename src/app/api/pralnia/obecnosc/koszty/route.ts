@@ -37,10 +37,10 @@ export async function GET(request: Request) {
     }),
     prisma.laundryStockMove.findMany({
       where: { kind: LaundryStockKind.WASHED, createdAt: { gte: from, lt: to } },
-      select: { clientName: true, itemName: true, unit: true, quantity: true, weightKg: true, createdAt: true },
+      select: { clientName: true, itemName: true, unit: true, quantity: true, weightKg: true, areaM2: true, createdAt: true },
     }),
-    prisma.laundryCatalogEntry.findMany({ select: { id: true, kind: true, name: true, billKg: true } }),
-    prisma.laundryPrice.findMany({ select: { clientId: true, itemId: true, perPiece: true, perKg: true } }),
+    prisma.laundryCatalogEntry.findMany({ select: { id: true, kind: true, name: true, billKg: true, billM2: true } }),
+    prisma.laundryPrice.findMany({ select: { clientId: true, itemId: true, perPiece: true, perKg: true, perM2: true } }),
   ]);
 
   const person = new Map(people.map((p) => [p.id, p]));
@@ -71,11 +71,13 @@ export async function GET(request: Request) {
     d.packages++;
     const client = clients.get(low(m.clientName)), item = items.get(low(m.itemName));
     const p = client && item ? price.get(client.id + "\u0000" + item.id) : undefined;
-    const kg = !!item?.billKg;
-    const rate = kg ? p?.perKg : p?.perPiece;
-    const qty = kg
-      ? m.unit === LaundryUnit.KG ? m.quantity : m.unit === LaundryUnit.SZT_KG ? m.weightKg : null
-      : m.unit === LaundryUnit.KG ? null : m.quantity;
+    const m2 = !!item?.billM2, kg = !m2 && !!item?.billKg;
+    const rate = m2 ? p?.perM2 : kg ? p?.perKg : p?.perPiece;
+    const qty = m2
+      ? m.areaM2
+      : kg
+        ? m.unit === LaundryUnit.KG ? m.quantity : m.unit === LaundryUnit.SZT_KG ? m.weightKg : null
+        : m.unit === LaundryUnit.KG ? null : m.quantity;
     const label = `${m.clientName} – ${m.itemName}`;
     if (rate == null || qty == null) { if (!d.noPrice.includes(label)) d.noPrice.push(label); continue; }
     d.value += qty * rate;

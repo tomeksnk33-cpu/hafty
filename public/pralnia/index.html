@@ -409,6 +409,7 @@ dialog#scanDlg::backdrop{background:rgba(0,0,0,.7)}
     <button class="btn" id="qClose" aria-label="Zamknij">✕</button>
   </div>
   <div class="qFields" id="qFields"></div>
+  <p id="qM2" hidden style="margin:8px 0 0;font-size:clamp(18px,1.4vw,24px)"></p>
   <div class="pad" id="qPad"></div>
   <p class="bad" id="qErr" style="min-height:22px;margin:8px 0 0"></p>
   <div class="qBtns">
@@ -449,7 +450,8 @@ dialog#scanDlg::backdrop{background:rgba(0,0,0,.7)}
     <h2>Dodaj asortyment</h2>
     <label>Nazwa</label><input id="aName" placeholder="np. Prześcieradło">
     <p class="small" style="margin:6px 0 0">Przy każdym asortymencie wpisuje się i sztuki, i kilogramy.</p>
-    <label class="row" style="gap:8px;margin-top:10px;cursor:pointer"><input type="checkbox" id="aBillKg" style="width:22px;height:22px"> W rozliczeniu miesięcznym liczony w kilogramach (bez zaznaczenia: w sztukach)</label>
+    <label for="aBill" style="margin-top:10px">W rozliczeniu miesięcznym liczony w</label>
+    <select id="aBill"><option value="szt">sztukach</option><option value="kg">kilogramach</option><option value="m2">m² (firanki, zasłony: przy przyjęciu długość i szerokość w cm)</option></select>
     <div class="row" style="margin-top:10px"><button class="btn pri" id="aAdd">Dodaj</button></div>
   </div>
   <div class="card"><h2>Asortyment (<span id="aCount">0</span>)</h2><ul class="list" id="aList"></ul></div>

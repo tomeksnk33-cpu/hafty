@@ -322,6 +322,13 @@ async function addParsed(parsed, prefix) {
       said.push(item.name + " " + fmtNum(r2(kg)) + " kilogramów. " + cap(sizeQuestion(sizeAsk)));
       continue;
     }
+    if (item.billM2) {
+      // firanki, zasłony: wymiary wpisuje się na ekranie (okno z klawiaturą, sztuki z wypowiedzi)
+      const n = (qtys.find(x => x.unit !== "kg") || {}).n;
+      openQty(currentClient, item, { fill: n ? { qty: Math.round(n) } : {} });
+      log(item.name + ": wpisz długość i szerokość na ekranie", "warn"); said.push(item.name + ", wpisz wymiary na ekranie");
+      continue;
+    }
     const e = resolveQty(item, qtys);
     if (e.missing) { log(item.name + ": " + e.missing, "warn"); said.push(item.name + ", " + e.missing); continue; }
     const entry = { client: currentClient.name, item: item.name, ...e, t: Date.now() };
@@ -451,8 +458,9 @@ const fmtNum = q => Number(q).toLocaleString("pl-PL", { maximumFractionDigits: 2
 const fmtQty = (q, unit) => fmtNum(q) + (unit === "kg" ? " kg" : " szt.");
 const partsTxt = (v, sep) => partNames(v.item ?? v.label, v.parts.length).map((n, i) => n + " " + fmtNum(v.parts[i])).join(sep);
 const fmtEntry = v => hasParts(v) ? fmtQty(v.kg, "kg") + " · " + partsTxt(v, ", ") + " (" + fmtQty(v.qty, "szt") + ")"
+  : v.m2 ? fmtQty(v.qty, "szt") + " · " + fmtNum(v.m2) + " m²" + (v.kg ? " · " + fmtQty(v.kg, "kg") : "")
   : v.unit === "szt_kg" ? fmtQty(v.qty, "szt") + " · " + fmtQty(v.kg, "kg") : fmtQty(v.qty, v.unit);
-const sayEntry = v => hasParts(v) ? fmtNum(v.kg) + " kilogramów, " + partsTxt(v, ", ")
+const sayEntry = v => v.m2 ? fmtNum(v.qty) + " sztuk, " + fmtNum(v.m2) + " metrów kwadratowych" : hasParts(v) ? fmtNum(v.kg) + " kilogramów, " + partsTxt(v, ", ")
   : v.unit === "szt_kg" ? fmtNum(v.qty) + " sztuk, " + fmtNum(v.kg) + " kilogramów" : fmtNum(v.qty) + (v.unit === "kg" ? " kilogramów" : "");
 const r2 = x => Math.round(x * 100) / 100;
 // liczby z wypowiedzi -> wpis; sztuki w całości, kilogramy z dokładnością do 0,01
@@ -481,6 +489,7 @@ function addTo(map, label, r) {
   const unit = r.unit || "szt", key = label + "\u0000" + unit;
   const cur = map.get(key) || { label, unit, qty: 0, kg: 0, days: new Set() };
   cur.qty = r2(cur.qty + r.qty); cur.kg = r2(cur.kg + (r.kg || 0));
+  if (r.m2) cur.m2 = r2((cur.m2 || 0) + r.m2);
   if ("val" in r) { cur.val = r2((cur.val || 0) + (r.val ?? 0)); if (r.val == null) cur.miss = true; }
   if (r.date) cur.days.add(dk(r.date));
   map.set(key, cur);
@@ -576,9 +585,9 @@ async function deviceHints() {
     return { model: v.model || undefined, platform: v.platform || undefined, platformVersion: v.platformVersion || undefined };
   } catch (e) { return undefined; }
 }
-const plain = list => list.map(({ client, item, qty, unit, kg, parts, big, small, pkg }) => {
+const plain = list => list.map(({ client, item, qty, unit, kg, parts, big, small, pkg, len, wid, m2 }) => {
   const p = Array.isArray(parts) && parts.length >= 2 ? parts : big != null && small != null ? [big, small] : null; // big/small: stary zapis pościeli
-  return { client, item, qty, unit: unit || "szt", ...(unit === "szt_kg" ? { kg } : {}), ...(p && unit === "szt_kg" ? { parts: p } : {}), ...(pkg ? { pkg } : {}) };
+  return { client, item, qty, unit: unit || "szt", ...(unit === "szt_kg" ? { kg } : {}), ...(p && unit === "szt_kg" ? { parts: p } : {}), ...(pkg ? { pkg } : {}), ...(len && wid ? { len, wid } : {}), ...(m2 ? { m2 } : {}) };
 });
 // zapis wypranego prania na magazyn
 async function finishRoute(spoken) {
@@ -841,8 +850,8 @@ function renderList(kind) {
     const li = document.createElement("li");
     // asortyment: tylko nazwa i sposób rozliczenia; zmieniać i usuwać go może tylko administrator
     const bill = kind === "a" ? (local.isAdmin
-      ? `<label class='row small' style='gap:6px;cursor:pointer'><input type='checkbox' data-u style='width:20px;height:20px' ${x.billKg ? "checked" : ""}> rozliczany w kg</label>`
-      : `<span class='small'>rozliczany w ${x.billKg ? "kg" : "sztukach"}</span>`) : "";
+      ? `<label class='row small' style='gap:6px'>rozliczany w <select data-u style='width:auto'>${["szt", "kg", "m2"].map(f => `<option value='${f}' ${billOf(x) === f ? "selected" : ""}>${BILL_IN[f]}</option>`).join("")}</select></label>`
+      : `<span class='small'>rozliczany w ${BILL_IN[billOf(x)]}</span>`) : "";
     const canEdit = kind === "c" || local.isAdmin;
     const covers = kind === "c" ? `<label class='row small' style='gap:6px;cursor:pointer' title='Pościel: poszwy duże i małe; prześcieradła: małe, duże, frotte; ręczniki: małe, duże, stopki'><input type='checkbox' data-cv style='width:20px;height:20px' ${x.splitCovers ? "checked" : ""}> rozmiary: pościel, prześcieradła, ręczniki</label>` : "";
     const geo = kind === "c" ? `<br><span class='small'>📞 ${x.phones?.length ? x.phones.map(fmtPhone).map(esc).join(", ") : "brak telefonu"}</span><br><span class='small'>✉️ ${x.email ? esc(x.email) : "brak e-maila"}</span><br><span class='small'>${x.location ? locText(x.location) : "📍 brak lokalizacji"}</span>` : "";
@@ -857,7 +866,7 @@ function renderList(kind) {
     const cvb = li.querySelector("[data-cv]");
     if (cvb) cvb.onchange = () => changeCatalog({ method: "PUT", body: { id: x.id, name: x.name, splitCovers: cvb.checked } });
     const ub = li.querySelector("[data-u]");
-    if (ub) ub.onchange = () => changeCatalog({ method: "PUT", body: { id: x.id, name: x.name, billKg: ub.checked } });
+    if (ub) ub.onchange = () => changeCatalog({ method: "PUT", body: { id: x.id, name: x.name, billKg: ub.value === "kg", billM2: ub.value === "m2" } });
     if (!canEdit) { ul.append(li); return; }
     li.querySelector("[data-d]").onclick = async () => {
       if (await bigYes("Usunąć „" + x.name + "”?")) changeCatalog({ method: "DELETE", query: "?id=" + encodeURIComponent(x.id) });
@@ -879,7 +888,7 @@ function renderList(kind) {
 function addFrom(kind) {
   const n = $("#" + kind + "Name").value.trim(); if (!n) return;
   const body = { kind: listKey(kind), name: n };
-  if (kind === "a") { body.billKg = $("#aBillKg").checked; $("#aBillKg").checked = false; }
+  if (kind === "a") { const b = $("#aBill").value; body.billKg = b === "kg"; body.billM2 = b === "m2"; $("#aBill").value = "szt"; }
   if (kind === "c") {
     body.email = $("#cEmail").value.trim(); $("#cEmail").value = "";
     body.phones = splitList($("#cPhone").value); $("#cPhone").value = "";
@@ -1081,7 +1090,9 @@ function printMonthReport(detail) {
   const printed = new Date().toLocaleDateString("pl-PL");
   const byClient = new Map();
   for (const r of rows) { if (!byClient.has(r.client)) byClient.set(r.client, []); byClient.get(r.client).push(r); }
-  const qtyCells = i => { const q = i.unit === "kg" ? null : i.qty, k = i.unit === "kg" ? i.qty : i.unit === "szt_kg" ? i.kg : null; return `<td class='n'>${q != null ? fmtNum(q) : ""}</td><td class='n'>${k != null ? fmtNum(k) : ""}</td>`; };
+  const anyM2 = rows.some(r => r.m2);
+  const qtyCells = i => { const q = i.unit === "kg" ? null : i.qty, k = i.unit === "kg" ? i.qty : i.unit === "szt_kg" ? i.kg : null; return `<td class='n'>${q != null ? fmtNum(q) : ""}</td><td class='n'>${k ? fmtNum(k) : ""}</td>` + (anyM2 ? `<td class='n'>${i.m2 ? fmtNum(i.m2) : ""}</td>` : ""); };
+  const m2Th = anyM2 ? "<th class='n'>m²</th>" : "";
   const valCell = i => `<td class='n'>${i.miss ? "brak ceny" : zl(i.val || 0)}</td>`;
   const byName = (a, b) => a.label.localeCompare(b.label, "pl");
   let h = "";
@@ -1091,7 +1102,7 @@ function printMonthReport(detail) {
     h += `<div class="rpPage"><div class="rpHead"><h1>${esc(client)}</h1><div>${esc(month)}</div></div>`;
     h += `<p class="rpMeta">Raport dostaw prania ${detail ? "szczegółowy" : "uproszczony"} · dni z dostawą: <b>${days.size}</b> · wydrukowano ${esc(printed)}</p>`;
     if (detail) {
-      h += "<table class='rpT'><thead><tr><th>Dzień</th><th>Asortyment</th><th class='n'>Sztuki</th><th class='n'>Kg</th><th class='n'>Wartość</th></tr></thead><tbody>";
+      h += "<table class='rpT'><thead><tr><th>Dzień</th><th>Asortyment</th><th class='n'>Sztuki</th><th class='n'>Kg</th>" + m2Th + "<th class='n'>Wartość</th></tr></thead><tbody>";
       for (const day of [...days].sort()) {
         const items = sumItems(list.filter(r => dk(r.date) === day)).sort(byName);
         const label = new Date(day + "T12:00").toLocaleDateString("pl-PL", { weekday: "short", day: "numeric", month: "2-digit" });
@@ -1099,12 +1110,12 @@ function printMonthReport(detail) {
       }
       h += "</tbody></table><h2>Razem w miesiącu</h2>";
     }
-    h += "<table class='rpT'><thead><tr><th>Asortyment</th><th class='n'>Sztuki</th><th class='n'>Kg</th><th class='n'>Cena</th><th class='n'>Wartość</th></tr></thead><tbody>";
+    h += "<table class='rpT'><thead><tr><th>Asortyment</th><th class='n'>Sztuki</th><th class='n'>Kg</th>" + m2Th + "<th class='n'>Cena</th><th class='n'>Wartość</th></tr></thead><tbody>";
     for (const i of sums) {
-      const kg = billKgOf(i.label), p = priceOf(client, i.label)[kg ? "kg" : "szt"];
-      h += `<tr><td>${esc(i.label)}</td>${qtyCells(i)}<td class='n'>${p == null ? "—" : zl(p) + (kg ? " / kg" : " / szt.")}</td>${valCell(i)}</tr>`;
+      const f = billOfName(i.label), p = priceOf(client, i.label)[f];
+      h += `<tr><td>${esc(i.label)}</td>${qtyCells(i)}<td class='n'>${p == null ? "—" : zl(p) + " / " + BILL_UNIT[f]}</td>${valCell(i)}</tr>`;
     }
-    h += `</tbody><tfoot><tr><td colspan="4">Razem do zapłaty (netto)</td><td class='n'>${zl(total.val || 0)}</td></tr></tfoot></table>`;
+    h += `</tbody><tfoot><tr><td colspan="${anyM2 ? 5 : 4}">Razem do zapłaty (netto)</td><td class='n'>${zl(total.val || 0)}</td></tr></tfoot></table>`;
     if (total.miss) h += "<p class='rpMeta'>* Części asortymentu nie ma w cenniku, nie jest wliczona do sumy.</p>";
     h += "</div>";
   }
@@ -1117,12 +1128,12 @@ $("#gCsv").onclick = () => {
   const num = v => v === "" ? "" : String(v).replace(".", ",");
   // bez cen dla kierownika pralni
   const money = local.isAdmin;
-  const lines = [["Asortyment", "Klient", "Sztuki", "Kilogramy", "Dni z dostawą", ...(money ? ["Rozliczane w", "Cena zł", "Wartość zł"] : [])].map(q).join(";")];
+  const lines = [["Asortyment", "Klient", "Sztuki", "Kilogramy", "m²", "Dni z dostawą", ...(money ? ["Rozliczane w", "Cena zł", "Wartość zł"] : [])].map(q).join(";")];
   const row = (item, client, i) => {
     const pcs = i.unit === "kg" ? "" : i.qty, kg = i.unit === "kg" ? i.qty : i.unit === "szt_kg" ? i.kg : "";
     const p = client === "RAZEM" ? {} : priceOf(client, item);
     const cell = v => v == null ? "" : num(v);
-    lines.push([item, client, num(pcs), num(kg), i.days.size, ...(money ? [billKgOf(item) ? "kg" : "szt.", cell(p[billKgOf(item) ? "kg" : "szt"]), i.miss ? "" : num(i.val ?? "")] : [])].map(q).join(";"));
+    lines.push([item, client, num(pcs), num(kg), num(i.m2 || ""), i.days.size, ...(money ? [BILL_UNIT[billOfName(item)], cell(p[billOfName(item)]), i.miss ? "" : num(i.val ?? "")] : [])].map(q).join(";"));
   };
   for (const it of itemRows(g.rows)) {
     for (const c of it.clients) for (const i of c.entries) row(it.item, c.client, i);
@@ -1150,11 +1161,16 @@ const priceOf = (client, item) => prices.get(pk(client, item)) || {};
 // wartość jednego wiersza trasy albo null, gdy brak potrzebnej ceny
 // Asortyment rozliczany jest w kg albo w sztukach (zaznaczenie w zakładce Asortyment),
 // cena z cennika danego klienta w tej jednostce.
-const billKgOf = item => !!cat().items.find(i => i.name.toLowerCase() === String(item).toLowerCase())?.billKg;
-// ilość do rozliczenia: kg albo sztuki z wpisu (null, gdy wpis jej nie ma, np. stary wpis tylko w kg)
-const billQty = (r, kg) => kg ? (r.unit === "kg" ? r.qty : r.unit === "szt_kg" ? r.kg || 0 : null) : (r.unit === "kg" ? null : r.qty);
+// jednostka rozliczenia asortymentu: "szt", "kg" albo "m2" (firanki, zasłony: metry kwadratowe)
+const billOf = it => it?.billM2 ? "m2" : it?.billKg ? "kg" : "szt";
+const itemByName = item => cat().items.find(i => i.name.toLowerCase() === String(item).toLowerCase());
+const billOfName = item => billOf(itemByName(item));
+const billKgOf = item => billOfName(item) === "kg";
+const BILL_IN = { szt: "sztukach", kg: "kilogramach", m2: "m²" }, BILL_UNIT = { szt: "szt.", kg: "kg", m2: "m²" };
+// ilość do rozliczenia: kg, sztuki albo m² z wpisu (null, gdy wpis jej nie ma, np. stary wpis tylko w kg)
+const billQty = (r, f) => f === "m2" ? (r.m2 ?? null) : f === "kg" || f === true ? (r.unit === "kg" ? r.qty : r.unit === "szt_kg" ? r.kg || 0 : null) : (r.unit === "kg" ? null : r.qty);
 function rowValue(r) {
-  const kg = billKgOf(r.item), price = priceOf(r.client, r.item)[kg ? "kg" : "szt"], n = billQty(r, kg);
+  const f = billOfName(r.item), price = priceOf(r.client, r.item)[f], n = billQty(r, f);
   return price == null || n == null ? null : r2(n * price);
 }
 const valueSum = rows => ({ val: r2(rows.reduce((a, r) => a + (r.val ?? 0), 0)), miss: rows.some(r => r.val == null) });
@@ -1180,12 +1196,12 @@ function renderCennik() {
   if (!pc.client || !items.length) { $("#pList").innerHTML = "<p class='small'>Dodaj klientów i asortyment, żeby ustalić ceny.</p>"; return; }
   const byId = new Map(priceList.filter(p => p.clientId === pc.client).map(p => [p.itemId, p]));
   const inp = (it, f, v) => `<input type="text" inputmode="decimal" data-item="${esc(it.id)}" data-f="${f}" value="${v == null ? "" : String(v).replace(".", ",")}" placeholder="—" style="width:96px;text-align:right">`;
-  // jedna cena na asortyment, w jednostce rozliczenia (kg albo sztuki)
+  // jedna cena na asortyment, w jednostce rozliczenia (kg, sztuki albo m²)
   let h = "<table><tr><th>Asortyment</th><th>Rozliczany w</th><th class='n'>Cena</th></tr>";
   for (const it of items) {
-    const f = it.billKg ? "kg" : "szt", p = byId.get(it.id) || {};
-    h += `<tr><td>${esc(it.name)}</td><td class='small'>${it.billKg ? "kilogramach" : "sztukach"}</td>` +
-      `<td class='n' style='white-space:nowrap'>${inp(it, f, p[f])} <span class='small'>zł / ${it.billKg ? "kg" : "szt."}</span></td></tr>`;
+    const f = billOf(it), p = byId.get(it.id) || {};
+    h += `<tr><td>${esc(it.name)}</td><td class='small'>${BILL_IN[f]}</td>` +
+      `<td class='n' style='white-space:nowrap'>${inp(it, f, p[f])} <span class='small'>zł / ${BILL_UNIT[f]}</span></td></tr>`;
   }
   $("#pList").innerHTML = h + "</table>";
   $("#pList").querySelectorAll("input").forEach(el => el.onchange = () => savePrice(el.dataset.item));
@@ -1195,12 +1211,12 @@ async function savePrice(itemId) {
   // cena w drugiej jednostce zostaje, jak była (przyda się po zmianie sposobu rozliczenia)
   const old = priceList.find(p => p.clientId === pc.client && p.itemId === itemId) || {};
   const get = f => { const el = $("#pList").querySelector(`input[data-item="${CSS.escape(itemId)}"][data-f="${f}"]`); return el ? parsePrice(el.value) : old[f] ?? null; };
-  const body = { clientId: pc.client, itemId, szt: get("szt"), kg: get("kg") };
-  if (Number.isNaN(body.szt) || Number.isNaN(body.kg)) { $("#pNote").textContent = "Wpisz cenę jako liczbę, np. 3,50."; return; }
+  const body = { clientId: pc.client, itemId, szt: get("szt"), kg: get("kg"), m2: get("m2") };
+  if (Number.isNaN(body.szt) || Number.isNaN(body.kg) || Number.isNaN(body.m2)) { $("#pNote").textContent = "Wpisz cenę jako liczbę, np. 3,50."; return; }
   try {
     await api("cennik", { method: "PUT", body });
     setPrices([...priceList.filter(p => !(p.clientId === pc.client && p.itemId === itemId)),
-      ...(body.szt == null && body.kg == null ? [] : [{ ...body, client: cat().clients.find(c => c.id === pc.client)?.name, item: cat().items.find(i => i.id === itemId)?.name }])]);
+      ...(body.szt == null && body.kg == null && body.m2 == null ? [] : [{ ...body, client: cat().clients.find(c => c.id === pc.client)?.name, item: cat().items.find(i => i.id === itemId)?.name }])]);
     $("#pNote").textContent = "Zapisano.";
   } catch (e) { $("#pNote").textContent = "Nie zapisano: " + e.message; }
 }
@@ -1212,7 +1228,7 @@ $("#pCopyFrom").onchange = async e => {
   if (!src.length) { $("#pNote").textContent = `„${fromName}” nie ma jeszcze cen.`; return; }
   if (!await bigYes(`Skopiować ${src.length} cen od „${fromName}”? Ceny tego klienta dla tych pozycji zostaną zastąpione.`)) return;
   let ok = 0;
-  for (const p of src) { try { await api("cennik", { method: "PUT", body: { clientId: pc.client, itemId: p.itemId, szt: p.szt, kg: p.kg } }); ok++; } catch (err) {} }
+  for (const p of src) { try { await api("cennik", { method: "PUT", body: { clientId: pc.client, itemId: p.itemId, szt: p.szt, kg: p.kg, m2: p.m2 ?? null } }); ok++; } catch (err) {} }
   $("#pNote").textContent = `Skopiowano ${ok} z ${src.length} cen.`;
   loadCennik();
 };
@@ -1353,7 +1369,7 @@ function renderTouchItems(c) {
     const done = [...got.values()].find(v => v.label === it.name);
     const b = document.createElement("button");
     b.className = "tile" + (done ? " done" : "");
-    b.innerHTML = `<span>${esc(it.name)}</span><span class='sub'>${u === "kg" ? "kilogramy" : u === "szt_kg" ? "sztuki + kilogramy" : "sztuki"}</span>` + (done ? `<span class='got'>✓ ${fmtEntry(done)}</span>` : "");
+    b.innerHTML = `<span>${esc(it.name)}</span><span class='sub'>${it.billM2 ? "sztuki + wymiary (m²)" : u === "kg" ? "kilogramy" : u === "szt_kg" ? "sztuki + kilogramy" : "sztuki"}</span>` + (done ? `<span class='got'>✓ ${fmtEntry(done)}</span>` : "");
     b.onclick = () => openQty(c, it);
     box.append(b);
   }
@@ -1364,29 +1380,31 @@ $("#tAllItems").onclick = () => { touch.allItems = !touch.allItems; renderTouch(
 // okno ilości: duża klawiatura numeryczna; dla „szt.+kg” dwa pola
 // opts: { max: {qty, kg} – najwyżej tyle (stan magazynu), fill: wartości na start, ok: napis przycisku, onAdd(entry) }
 const q = { client: null, item: null, fields: [], active: "", opts: {} };
-const FIELD = { szt: "Sztuki", kg: "Kilogramy" };
+const FIELD = { szt: "Sztuki", kg: "Kilogramy", dl: "Długość (cm)", sz: "Szerokość (cm)" };
 const fieldLabel = f => FIELD[f] || cap(partNames(q.item && q.item.name, 5)[+f.slice(1)]); // p0, p1, p2 = rozmiary
 const numTxt = n => String(n).replace(".", ",");
 function openQty(c, it, opts = {}) {
   const u = unitOfItem(it);
-  const split = !opts.max && splitFor(c, it);
+  // asortyment rozliczany w m² (firanki, zasłony): sztuki + wymiary jednej sztuki w cm
+  const m2 = !opts.max && !!it.billM2;
+  const split = !m2 && !opts.max && splitFor(c, it);
   const sizeFields = split ? sizeGroup(it.name).parts.map((_, i) => "p" + i) : [];
-  Object.assign(q, { client: c, item: it, opts, split, fields: split ? ["kg", ...sizeFields] : u === "szt_kg" ? ["szt", "kg"] : [u], active: split || u === "kg" ? "kg" : "szt" });
+  Object.assign(q, { client: c, item: it, opts, split, m2, fields: m2 ? ["szt", "dl", "sz"] : split ? ["kg", ...sizeFields] : u === "szt_kg" ? ["szt", "kg"] : [u], active: !m2 && (split || u === "kg") ? "kg" : "szt" });
   $("#qOk").textContent = opts.ok || "Dodaj";
   $("#qClient").textContent = c.name;
   $("#qTitle").textContent = it.name;
   $("#qErr").textContent = "";
-  const fill = f => { const v = opts.fill && (/^p\d$/.test(f) ? opts.fill.parts?.[+f[1]] : f === "kg" && (u === "szt_kg" || split) ? opts.fill.kg : opts.fill.qty); return v ? numTxt(v) : ""; };
+  const fill = f => { const v = opts.fill && (f === "dl" ? opts.fill.len : f === "sz" ? opts.fill.wid : /^p\d$/.test(f) ? opts.fill.parts?.[+f[1]] : f === "kg" && (u === "szt_kg" || split) ? opts.fill.kg : opts.fill.qty); return v ? numTxt(v) : ""; };
   const maxTxt = f => { if (!opts.max) return ""; const v = f === "kg" && u === "szt_kg" ? opts.max.kg : opts.max.qty; return ` <span class='small'>(w magazynie ${fmtNum(v)})</span>`; };
   $("#qFields").innerHTML = q.fields.map(f => `<div class='qField' data-f='${f}'><label for='q_${f}'>${esc(fieldLabel(f))}${maxTxt(f)}</label><input id='q_${f}' inputmode='none' autocomplete='off' placeholder='0' value='${fill(f)}'></div>`).join("");
   $("#qFields").querySelectorAll(".qField").forEach(el => {
     const f = el.dataset.f, inp = el.querySelector("input");
     el.onclick = () => { q.active = f; markQ(); };
     inp.onfocus = () => { q.active = f; markQ(); };
-    inp.oninput = () => { inp.value = cleanNum(inp.value, f); $("#qErr").textContent = ""; };
+    inp.oninput = () => { inp.value = cleanNum(inp.value, f); $("#qErr").textContent = ""; showM2(); };
     inp.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); qNextOrAdd(); } };
   });
-  markQ();
+  markQ(); showM2();
   $("#qDialog").showModal();
   const first = qInput(q.active); first.focus(); first.select?.(); // inputmode=none: bez klawiatury ekranowej systemu, ale działa zwykła klawiatura
 }
@@ -1397,6 +1415,13 @@ function cleanNum(v, f) {
   if (i >= 0) v = v.slice(0, i + 1) + v.slice(i + 1).replace(/,/g, "").slice(0, 2);
   return v.replace(/^0+(?=\d)/, "").slice(0, 8);
 }
+// podgląd m²: sztuki × długość × szerokość (cm → m²)
+const qM2 = () => { const v = f => Number((qInput(f)?.value || "0").replace(",", ".")); return r2(Math.round(v("szt")) * v("dl") * v("sz") / 10000); };
+function showM2() {
+  const el = $("#qM2"); if (!el) return;
+  el.hidden = !q.m2; if (!q.m2) return;
+  el.innerHTML = `Razem: <b>${fmtNum(qM2())} m²</b>`;
+}
 function markQ() {
   $("#qFields").querySelectorAll(".qField").forEach(el => el.classList.toggle("on", el.dataset.f === q.active));
   $("#qPad").querySelector("[data-k=',']").disabled = q.active !== "kg";
@@ -1406,7 +1431,7 @@ $("#qPad").innerHTML = ["7", "8", "9", "4", "5", "6", "1", "2", "3", ",", "0", "
 $("#qPad").querySelectorAll("button").forEach(b => b.onclick = () => {
   const inp = qInput(q.active); if (!inp) return;
   inp.value = b.dataset.k === "⌫" ? inp.value.slice(0, -1) : cleanNum(inp.value + b.dataset.k, q.active);
-  $("#qErr").textContent = "";
+  $("#qErr").textContent = ""; showM2();
 });
 function qNextOrAdd() {
   const i = q.fields.indexOf(q.active);
@@ -1418,7 +1443,12 @@ function addFromQty() {
   const u = unitOfItem(q.item);
   const pcs = Math.round(val("szt")), kg = r2(val("kg"));
   let e;
-  if (q.split) {
+  if (q.m2) {
+    const len = Math.round(val("dl")), wid = Math.round(val("sz"));
+    const miss = !pcs ? ["szt", "Podaj liczbę sztuk."] : !len ? ["dl", "Podaj długość w cm."] : !wid ? ["sz", "Podaj szerokość w cm."] : null;
+    if (miss) { $("#qErr").textContent = miss[1]; q.active = miss[0]; markQ(); return; }
+    e = { unit: "szt", qty: pcs, len, wid, m2: r2(pcs * len * wid / 10000) };
+  } else if (q.split) {
     const parts = q.fields.filter(f => f !== "kg").map(f => Math.round(val(f)));
     const sum = parts.reduce((x, y) => x + y, 0);
     if (!kg) { $("#qErr").textContent = "Podaj kilogramy."; q.active = "kg"; markQ(); return; }
@@ -1838,7 +1868,7 @@ function drvPackages(client) {
   const sent = new Set(local.pending.filter(p => p.kind !== "magazyn" && !p.saved).flatMap(p => (p.route || []).map(r => r.pkg).filter(Boolean)));
   return st.packages.filter(p => p.client === client && p.no != null && !sent.has(p.no)).sort((x, y) => x.no - y.no);
 }
-const pkgEntry = p => p.unit === "szt_kg" ? { unit: p.unit, qty: p.qty, kg: p.kg, ...(hasParts(p) ? { parts: [...p.parts] } : {}), pkg: p.no, pn: pn(p) } : { unit: p.unit, qty: p.qty, pkg: p.no, pn: pn(p) };
+const pkgEntry = p => ({ ...(p.unit === "szt_kg" ? { unit: p.unit, qty: p.qty, kg: p.kg, ...(hasParts(p) ? { parts: [...p.parts] } : {}) } : { unit: p.unit, qty: p.qty }), ...(p.m2 ? { m2: p.m2 } : {}), pkg: p.no, pn: pn(p) });
 // pranie bez numeru paczki (korekty, stare przyjęcia): stan minus paczki jeszcze niezaznaczone
 function drvLeftovers(client) {
   const chosen = new Set(local.drv.route.filter(r => r.client === client && r.pkg).map(r => r.pkg));
