@@ -1554,7 +1554,8 @@ function printPackageLabel(m) {
 // Stan magazynu (pranie do wydania) pogrupowany po trasach kierowców + zgłoszenia „do odebrania”.
 // Komenda głosowa „drukuj raport” albo przycisk 🖨 przy stanie magazynu.
 // numery paczek w raporcie: „12, 15, 18 (3)”
-const pkCell = list => list.length ? list.map(p => p.no != null ? pn(p) : "?").join(", ") + (list.length > 1 ? ` (${list.length})` : "") : "";
+// w raporcie sam numer paczki z miesiąca (bez daty); stare paczki bez numeru miesięcznego — numer globalny
+const pkCell = list => list.map(p => p.mno != null ? p.mno : p.no != null ? p.no : "?").join(", ");
 async function printReport(spoken) {
   if (local.route.length) {
     const msg = "Najpierw zapisz wyprane pranie na magazyn, potem drukuj raport.";
@@ -1580,15 +1581,16 @@ async function printReport(spoken) {
     h += `<div class="rpPage"><div class="rpHead"><h1>Trasa: ${esc(lineName(id))}</h1><div>${esc(when)}</div></div>`;
     h += `<p class="rpMeta">Klientów z praniem: <b>${stock.size}</b> · paczek: <b>${npk}</b>${pickups.length ? ` · do odebrania: <b>${pickups.length}</b>` : ""} · wydrukował(a): ${esc(local.worker || "")}</p>`;
     if (stock.size) {
-      h += "<table class='rpT'><thead><tr><th>Klient</th><th>Asortyment</th><th class='n'>Sztuki</th><th class='n'>Kg</th><th>Paczki</th><th class='chk'>✓</th></tr></thead><tbody>";
+      h += "<table class='rpT'><thead><tr><th>Klient</th><th>Asortyment</th><th class='n'>Paczek</th><th class='n'>Sztuki</th><th class='n'>Kg</th><th>Numery paczek</th><th class='chk'>✓</th></tr></thead><tbody>";
       for (const [client, rows] of [...stock].sort((a, b) => a[0].localeCompare(b[0], "pl"))) {
         rows.forEach((r, i) => {
           const q = r.unit === "kg" ? null : r.qty, k = r.unit === "kg" ? r.qty : r.unit === "szt_kg" ? r.kg : null;
           if (q) pcs += q; if (k) kg += k;
-          h += `<tr${i === 0 ? " class='rpFirst'" : ""}><td>${i === 0 ? `<b>${esc(client)}</b>` : ""}</td><td>${esc(r.item)}</td><td class='n'>${q != null ? fmtNum(q) : ""}</td><td class='n'>${k != null ? fmtNum(k) : ""}</td><td class='pk'>${pkCell(packagesOf(client, r.item, r.unit))}</td><td class='chk'>☐</td></tr>`;
+          const pks = packagesOf(client, r.item, r.unit);
+          h += `<tr${i === 0 ? " class='rpFirst'" : ""}><td>${i === 0 ? `<b>${esc(client)}</b>` : ""}</td><td>${esc(r.item)}</td><td class='n'>${pks.length ? `(${pks.length})` : ""}</td><td class='n'>${q != null ? fmtNum(q) : ""}</td><td class='n'>${k != null ? fmtNum(k) : ""}</td><td class='pk'>${pkCell(pks)}</td><td class='chk'>☐</td></tr>`;
         });
       }
-      h += `</tbody><tfoot><tr><td colspan="2">Razem</td><td class='n'>${fmtNum(pcs)}</td><td class='n'>${fmtNum(r2(kg))}</td><td>${paczek(npk)}</td><td></td></tr></tfoot></table>`;
+      h += `</tbody><tfoot><tr><td colspan="2">Razem</td><td class='n'>(${npk})</td><td class='n'>${fmtNum(pcs)}</td><td class='n'>${fmtNum(r2(kg))}</td><td></td><td></td></tr></tfoot></table>`;
     } else h += "<p>Brak prania w magazynie dla tej trasy.</p>";
     if (pickups.length) {
       h += "<h2>Do odebrania</h2><table class='rpT'><tbody>";
